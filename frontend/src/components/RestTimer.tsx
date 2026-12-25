@@ -34,9 +34,11 @@ export function RestTimer() {
   const finishedRef = useRef(false);
 
   useEffect(() => {
+    if (!timer.isRunning && !timer.isExpanded) return;
+
     const tick = () => {
       const rem = timer.getRemainingSeconds();
-      setRemaining(rem);
+      setRemaining((prev) => (prev === rem ? prev : rem));
       if (timer.isRunning && !timer.isPaused && rem === 0 && !finishedRef.current) {
         finishedRef.current = true;
         if (prefs?.timer_sound !== false) playBeep();
@@ -50,7 +52,15 @@ export function RestTimer() {
     tick();
     const id = window.setInterval(tick, 250);
     return () => window.clearInterval(id);
-  }, [timer.isRunning, timer.isPaused, timer.endsAtMs, timer.remainingWhenPausedMs, prefs?.timer_sound, prefs?.timer_vibration]);
+  }, [
+    timer.isRunning,
+    timer.isExpanded,
+    timer.isPaused,
+    timer.endsAtMs,
+    timer.remainingWhenPausedMs,
+    prefs?.timer_sound,
+    prefs?.timer_vibration,
+  ]);
 
   if (!timer.isRunning && !timer.isExpanded) return null;
 
@@ -66,11 +76,11 @@ export function RestTimer() {
     <AnimatePresence>
       {timer.isExpanded && (
         <motion.div
-          initial={{ opacity: 0, y: 20 }}
+          initial={{ opacity: 0, y: 18 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 20 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex flex-col bg-bg px-5 safe-top safe-bottom-bar"
+          exit={{ opacity: 0, y: 18 }}
+          transition={{ duration: 0.16, ease: 'easeOut' }}
+          className="fixed inset-0 z-50 flex flex-col bg-bg px-5 will-change-transform safe-top safe-bottom-bar"
         >
           {/* Minimal Top Bar */}
           <div className="relative flex items-center justify-center py-1">
@@ -81,33 +91,41 @@ export function RestTimer() {
               type="button"
               onClick={() => timer.skip()}
               aria-label="Close timer"
-              className="absolute right-0 flex h-11 w-11 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textPrimary transition hover:bg-elevated"
+              className="absolute right-0 flex h-11 w-11 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textPrimary transition-transform active:scale-95"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
 
-          {/* Center Glowing Ring */}
+          {/* Center Ring (GPU-friendly layered stroke, zero SVG filter lag on iOS) */}
           <div className="flex flex-1 flex-col items-center justify-center">
-            <div className="relative flex h-[284px] w-[284px] items-center justify-center">
-              <svg className="h-[284px] w-[284px] -rotate-90" viewBox="0 0 280 280">
-                <defs>
-                  <filter id="emeraldRingGlow" x="-20%" y="-20%" width="140%" height="140%">
-                    <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor="#10B981" floodOpacity="0.45" />
-                  </filter>
-                </defs>
+            <div className="relative flex h-[280px] w-[280px] items-center justify-center">
+              <svg className="h-[280px] w-[280px] -rotate-90" viewBox="0 0 280 280">
                 <circle cx="140" cy="140" r={radius} stroke="#1E293B" strokeWidth="9" fill="none" />
                 <circle
                   cx="140"
                   cy="140"
                   r={radius}
                   stroke="#10B981"
-                  strokeWidth="9"
+                  strokeOpacity="0.18"
+                  strokeWidth="16"
                   strokeLinecap="round"
                   fill="none"
-                  filter="url(#emeraldRingGlow)"
                   strokeDasharray={circumference}
                   strokeDashoffset={dashOffset}
+                  style={{ transition: 'stroke-dashoffset 250ms linear' }}
+                />
+                <circle
+                  cx="140"
+                  cy="140"
+                  r={radius}
+                  stroke="#10B981"
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  fill="none"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                  style={{ transition: 'stroke-dashoffset 250ms linear' }}
                 />
               </svg>
               <div className="absolute flex flex-col items-center px-6 text-center">
@@ -116,7 +134,7 @@ export function RestTimer() {
                 </span>
                 <p className="mt-3 max-w-[190px] text-[13px] leading-snug text-textSecondary">
                   {isComplete
-                    ? 'Rest complete — ready for next set'
+                    ? 'Rest complete — ready'
                     : timer.nextSetLabel
                     ? `${timer.nextSetLabel}${timer.exerciseName ? ` · ${timer.exerciseName}` : ''}`
                     : timer.exerciseName || formatDuration(timer.totalSeconds)}
@@ -142,10 +160,10 @@ export function RestTimer() {
                         expand: true,
                       })
                     }
-                    className={`min-h-[38px] rounded-full px-4 text-xs font-bold tabular-nums transition ${
+                    className={`min-h-[40px] rounded-full px-4 text-xs font-bold tabular-nums transition-transform active:scale-95 ${
                       isSelected
                         ? 'bg-accent text-bg'
-                        : 'border border-borderSubtle bg-surface text-textSecondary hover:text-textPrimary'
+                        : 'border border-borderSubtle bg-surface text-textSecondary'
                     }`}
                   >
                     {sec}s
@@ -159,7 +177,7 @@ export function RestTimer() {
               <button
                 type="button"
                 onClick={() => timer.adjust(-15)}
-                className="flex min-h-[48px] flex-1 items-center justify-center rounded-full border border-borderSubtle bg-surface text-sm font-bold tabular-nums text-textPrimary transition hover:bg-elevated"
+                className="flex min-h-[50px] flex-1 items-center justify-center rounded-full border border-borderSubtle bg-surface text-sm font-bold tabular-nums text-textPrimary transition-transform active:scale-95"
               >
                 −15s
               </button>
@@ -167,7 +185,7 @@ export function RestTimer() {
                 type="button"
                 onClick={() => (timer.isPaused ? timer.resume() : timer.pause())}
                 aria-label={timer.isPaused ? 'Resume timer' : 'Pause timer'}
-                className="flex h-[74px] w-[74px] shrink-0 items-center justify-center rounded-full bg-accent text-bg shadow-lg transition hover:brightness-105"
+                className="flex h-[74px] w-[74px] shrink-0 items-center justify-center rounded-full bg-accent text-bg transition-transform active:scale-95"
               >
                 {timer.isPaused ? (
                   <Play className="h-8 w-8 fill-current pl-0.5" />
@@ -178,7 +196,7 @@ export function RestTimer() {
               <button
                 type="button"
                 onClick={() => timer.adjust(15)}
-                className="flex min-h-[48px] flex-1 items-center justify-center rounded-full border border-borderSubtle bg-surface text-sm font-bold tabular-nums text-textPrimary transition hover:bg-elevated"
+                className="flex min-h-[50px] flex-1 items-center justify-center rounded-full border border-borderSubtle bg-surface text-sm font-bold tabular-nums text-textPrimary transition-transform active:scale-95"
               >
                 +15s
               </button>
@@ -189,7 +207,7 @@ export function RestTimer() {
           <button
             type="button"
             onClick={() => timer.reset()}
-            className="mx-auto min-h-[44px] px-6 text-sm font-semibold text-textSecondary transition hover:text-textPrimary"
+            className="mx-auto min-h-[44px] px-6 text-sm font-semibold text-textSecondary active:text-textPrimary"
           >
             Reset Timer
           </button>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Plus, Timer, TrendingUp } from 'lucide-react';
 import { useAppStore } from '../stores/appStore';
@@ -42,35 +42,74 @@ export function ExerciseLoggingPage() {
     return null;
   }, [sessions, exercise?.exercise_id, session?.id]);
 
-  const [, setTick] = useState(0);
+  // Debounced IndexedDB + background sync so rapid +/- taps & typing stay 60fps instant
+  const pendingSessionRef = useRef<WorkoutSession | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const syncTimerRef = useRef<number | null>(null);
+
+  const flushToDbAndSync = async (immediateSync = false) => {
+    const latest = pendingSessionRef.current;
+    if (!latest || !user) return;
+    pendingSessionRef.current = null;
+    try {
+      await db.sessions.put({
+        key: scopedKey(user.id, latest.id),
+        user_id: user.id,
+        id: latest.id,
+        data: latest,
+        updated_at: latest.updated_at,
+      });
+      await enqueueSyncOperation(
+        user.id,
+        'workout_session',
+        latest.id,
+        'upsert',
+        latest.version,
+        latest as unknown as Record<string, unknown>
+      );
+      if (immediateSync) {
+        if (navigator.onLine) {
+          runSyncCycle(user.id, (st, info) => setSyncState(st, info));
+        } else {
+          setSyncState('offline');
+        }
+      } else {
+        if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+        syncTimerRef.current = window.setTimeout(() => {
+          if (navigator.onLine) {
+            runSyncCycle(user.id, (st, info) => setSyncState(st, info));
+          } else {
+            setSyncState('offline');
+          }
+        }, 2500);
+      }
+    } catch {
+      // keep local in-memory state intact
+    }
+  };
+
   useEffect(() => {
-    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
-    return () => window.clearInterval(id);
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      if (syncTimerRef.current) window.clearTimeout(syncTimerRef.current);
+      if (pendingSessionRef.current) {
+        flushToDbAndSync(true);
+      }
+    };
   }, []);
 
-  const persist = async (nextSession: WorkoutSession) => {
+  const persist = (nextSession: WorkoutSession, immediate = false) => {
     if (!user) return;
     const stamped = { ...nextSession, updated_at: new Date().toISOString() };
+    // Instant in-memory state update (0ms lag)
     upsertSessionLocal(stamped);
-    await db.sessions.put({
-      key: scopedKey(user.id, stamped.id),
-      user_id: user.id,
-      id: stamped.id,
-      data: stamped,
-      updated_at: stamped.updated_at,
-    });
-    await enqueueSyncOperation(
-      user.id,
-      'workout_session',
-      stamped.id,
-      'upsert',
-      stamped.version,
-      stamped as unknown as Record<string, unknown>
-    );
-    if (navigator.onLine) {
-      runSyncCycle(user.id, (st, info) => setSyncState(st, info));
+    pendingSessionRef.current = stamped;
+
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    if (immediate) {
+      flushToDbAndSync(true);
     } else {
-      setSyncState('offline');
+      saveTimerRef.current = window.setTimeout(() => flushToDbAndSync(false), 300);
     }
   };
 
@@ -89,18 +128,21 @@ export function ExerciseLoggingPage() {
     );
   }
 
-  const updateExercise = (updater: (ex: WorkoutExercise) => WorkoutExercise) => {
+  const updateExercise = (updater: (ex: WorkoutExercise) => WorkoutExercise, immediate = false) => {
     const nextExercises = session.exercises.map((item) =>
       item.id === exercise.id ? updater(item) : item
     );
-    persist({ ...session, exercises: nextExercises });
+    persist({ ...session, exercises: nextExercises }, immediate);
   };
 
-  const updateSet = (setId: string, patch: Partial<WorkoutSet>) => {
-    updateExercise((ex) => ({
-      ...ex,
-      sets: ex.sets.map((st) => (st.id === setId ? { ...st, ...patch } : st)),
-    }));
+  const updateSet = (setId: string, patch: Partial<WorkoutSet>, immediate = false) => {
+    updateExercise(
+      (ex) => ({
+        ...ex,
+        sets: ex.sets.map((st) => (st.id === setId ? { ...st, ...patch } : st)),
+      }),
+      immediate
+    );
   };
 
   const prevWorkingSets = previousInfo?.we.sets.filter((s) => s.is_completed) || [];
@@ -109,10 +151,14 @@ export function ExerciseLoggingPage() {
 
   const toggleSetComplete = (st: WorkoutSet) => {
     const nextDone = !st.is_completed;
-    updateSet(st.id, {
-      is_completed: nextDone,
-      completed_at: nextDone ? new Date().toISOString() : null,
-    });
+    updateSet(
+      st.id,
+      {
+        is_completed: nextDone,
+        completed_at: nextDone ? new Date().toISOString() : null,
+      },
+      true
+    );
 
     if (nextDone && user?.preferences?.auto_start_timer !== false) {
       const nextPending = exercise.sets.find((s) => s.id !== st.id && !s.is_completed);
@@ -142,7 +188,7 @@ export function ExerciseLoggingPage() {
       distance_meters: last?.distance_meters ?? null,
       is_completed: false,
     };
-    updateExercise((ex) => ({ ...ex, sets: [...ex.sets, newSet] }));
+    updateExercise((ex) => ({ ...ex, sets: [...ex.sets, newSet] }), true);
   };
 
   const handleOpenRestTimer = () => {
@@ -193,7 +239,7 @@ export function ExerciseLoggingPage() {
           type="button"
           onClick={() => navigate(`/workout/${session.id}`)}
           aria-label="Back to workout"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textPrimary transition hover:bg-elevated"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textPrimary transition-transform active:scale-95"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
@@ -205,7 +251,7 @@ export function ExerciseLoggingPage() {
         <button
           type="button"
           onClick={handleOpenRestTimer}
-          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-borderSubtle bg-surface px-3.5 text-sm font-semibold text-textPrimary transition hover:bg-elevated"
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-borderSubtle bg-surface px-3.5 text-sm font-semibold text-textPrimary transition-transform active:scale-95"
         >
           <Timer className="h-4 w-4 text-accent" />
           <span>Timer</span>
@@ -235,7 +281,7 @@ export function ExerciseLoggingPage() {
           return (
             <div
               key={st.id}
-              className={`rounded-2xl border p-4 transition ${
+              className={`rounded-2xl border p-4 transition-colors ${
                 st.is_completed
                   ? 'border-accent/50 bg-accent/5'
                   : isActive
@@ -290,7 +336,7 @@ export function ExerciseLoggingPage() {
                         });
                       }}
                       aria-label="Decrease weight"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary active:bg-surface"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary transition-transform active:scale-90"
                     >
                       −
                     </button>
@@ -320,7 +366,7 @@ export function ExerciseLoggingPage() {
                         });
                       }}
                       aria-label="Increase weight"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary active:bg-surface"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary transition-transform active:scale-90"
                     >
                       +
                     </button>
@@ -368,7 +414,7 @@ export function ExerciseLoggingPage() {
                         updateSet(st.id, { reps: Math.max(0, cur - 1) });
                       }}
                       aria-label="Decrease reps"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary active:bg-surface"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary transition-transform active:scale-90"
                     >
                       −
                     </button>
@@ -392,7 +438,7 @@ export function ExerciseLoggingPage() {
                         updateSet(st.id, { reps: cur + 1 });
                       }}
                       aria-label="Increase reps"
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary active:bg-surface"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary transition-transform active:scale-90"
                     >
                       +
                     </button>
@@ -419,10 +465,10 @@ export function ExerciseLoggingPage() {
                   type="button"
                   onClick={() => toggleSetComplete(st)}
                   aria-label={st.is_completed ? 'Undo set' : 'Complete set'}
-                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition ${
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition-transform active:scale-90 ${
                     st.is_completed
                       ? 'bg-accent text-bg'
-                      : 'border border-borderSubtle bg-elevated text-textSecondary hover:text-textPrimary'
+                      : 'border border-borderSubtle bg-elevated text-textSecondary'
                   }`}
                 >
                   <Check className="h-5 w-5" strokeWidth={3} />
@@ -438,7 +484,7 @@ export function ExerciseLoggingPage() {
         <button
           type="button"
           onClick={addSet}
-          className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl border border-borderSubtle bg-surface text-[15px] font-bold text-textPrimary transition hover:bg-elevated"
+          className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl border border-borderSubtle bg-surface text-[15px] font-bold text-textPrimary transition-transform active:scale-[0.98]"
         >
           <Plus className="h-4 w-4" strokeWidth={2.5} />
           <span>Add Set</span>
@@ -447,7 +493,7 @@ export function ExerciseLoggingPage() {
         <button
           type="button"
           onClick={handleOpenRestTimer}
-          className="flex min-h-[52px] items-center justify-center rounded-2xl bg-accent text-[15px] font-bold text-bg transition hover:brightness-105"
+          className="flex min-h-[52px] items-center justify-center rounded-2xl bg-accent text-[15px] font-bold text-bg transition-transform active:scale-[0.98]"
         >
           Start Rest ({restSeconds}s)
         </button>

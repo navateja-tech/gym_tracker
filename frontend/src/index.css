@@ -29,6 +29,19 @@ body {
   -webkit-tap-highlight-color: transparent;
   overflow-x: hidden;
   min-height: 100dvh;
+  touch-action: manipulation;
+}
+
+button,
+a,
+[role='button'] {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+* {
+  -webkit-overflow-scrolling: touch;
 }
 
 /* Prevent iOS Safari accidental zoom on input focus */

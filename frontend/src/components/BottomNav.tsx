@@ -11,7 +11,7 @@ export function BottomNav() {
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed bottom-0 left-0 right-0 z-40 border-t border-borderSubtle bg-bg/95 backdrop-blur-md safe-bottom"
+      className="fixed bottom-0 left-0 right-0 z-40 border-t border-borderSubtle bg-bg safe-bottom"
     >
       <div className="mx-auto grid max-w-lg grid-cols-3">
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => (

@@ -36,26 +36,19 @@ function formatMuscleTag(muscle: string): string {
   return (muscle || 'General').replace(/_/g, ' ');
 }
 
-export function ActiveWorkoutPage() {
-  const { sessionId } = useParams<{ sessionId: string }>();
-  const navigate = useNavigate();
-  const { user, sessions, upsertSessionLocal, removeSessionLocal, setSyncState } = useAppStore();
-  const timer = useTimerStore();
-  const unit = user?.preferences?.unit_system || 'kg';
-
-  const session = useMemo(
-    () => sessions.find((s) => s.id === sessionId) || null,
-    [sessions, sessionId]
-  );
-
-  const [elapsed, setElapsed] = useState(0);
-  const [warmupOpen, setWarmupOpen] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [showSummary, setShowSummary] = useState(false);
-  const [savingFinish, setSavingFinish] = useState(false);
+function ElapsedClock({ session }: { session: WorkoutSession }) {
+  const [elapsed, setElapsed] = useState(() => {
+    const start = new Date(session.started_at).getTime();
+    const end =
+      session.status === 'paused' && session.paused_at
+        ? new Date(session.paused_at).getTime()
+        : session.ended_at
+        ? new Date(session.ended_at).getTime()
+        : Date.now();
+    return Math.max(0, Math.floor((end - start) / 1000) - (session.total_paused_seconds || 0));
+  });
 
   useEffect(() => {
-    if (!session) return;
     const calc = () => {
       const start = new Date(session.started_at).getTime();
       const end =
@@ -70,7 +63,39 @@ export function ActiveWorkoutPage() {
     if (session.status !== 'in_progress') return;
     const id = window.setInterval(() => setElapsed(calc()), 1000);
     return () => window.clearInterval(id);
-  }, [session?.id, session?.started_at, session?.status, session?.paused_at, session?.ended_at, session?.total_paused_seconds]);
+  }, [session.started_at, session.status, session.paused_at, session.ended_at, session.total_paused_seconds]);
+
+  return <span>{formatDuration(elapsed)}</span>;
+}
+
+export function ActiveWorkoutPage() {
+  const { sessionId } = useParams<{ sessionId: string }>();
+  const navigate = useNavigate();
+  const { user, sessions, upsertSessionLocal, removeSessionLocal, setSyncState } = useAppStore();
+  const timer = useTimerStore();
+  const unit = user?.preferences?.unit_system || 'kg';
+
+  const session = useMemo(
+    () => sessions.find((s) => s.id === sessionId) || null,
+    [sessions, sessionId]
+  );
+
+  const [warmupOpen, setWarmupOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [showSummary, setShowSummary] = useState(false);
+  const [savingFinish, setSavingFinish] = useState(false);
+
+  const computeElapsedSeconds = () => {
+    if (!session) return 0;
+    const start = new Date(session.started_at).getTime();
+    const end =
+      session.status === 'paused' && session.paused_at
+        ? new Date(session.paused_at).getTime()
+        : session.ended_at
+        ? new Date(session.ended_at).getTime()
+        : Date.now();
+    return Math.max(0, Math.floor((end - start) / 1000) - (session.total_paused_seconds || 0));
+  };
 
   const previousByExerciseId = useMemo(() => {
     const map = new Map<string, WorkoutExercise>();
@@ -231,7 +256,7 @@ export function ActiveWorkoutPage() {
           ...session,
           status: 'completed',
           ended_at: nowIso,
-          duration_seconds: elapsed,
+          duration_seconds: computeElapsedSeconds(),
         },
         true
       );
@@ -398,20 +423,20 @@ export function ActiveWorkoutPage() {
       </div>
 
       {/* Compact Fixed Bottom Workout Control Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-borderSubtle bg-bg/95 px-4 pt-3 backdrop-blur-md safe-bottom-bar">
+      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-borderSubtle bg-bg px-4 pt-3 safe-bottom-bar">
         <div className="mx-auto flex max-w-lg items-center gap-2.5">
           <button
             type="button"
             onClick={togglePause}
             aria-label={session.status === 'paused' ? 'Resume workout' : 'Pause workout'}
-            className="flex min-h-[48px] items-center gap-1.5 rounded-xl border border-borderSubtle bg-surface px-3.5 text-sm font-semibold tabular-nums text-textPrimary"
+            className="flex min-h-[48px] items-center gap-1.5 rounded-xl border border-borderSubtle bg-surface px-3.5 text-sm font-semibold tabular-nums text-textPrimary transition-transform active:scale-95"
           >
             {session.status === 'paused' ? (
               <Play className="h-4 w-4 text-accent" />
             ) : (
               <Pause className="h-4 w-4 text-textSecondary" />
             )}
-            <span>{formatDuration(elapsed)}</span>
+            <ElapsedClock session={session} />
           </button>
 
           <button
@@ -443,7 +468,7 @@ export function ActiveWorkoutPage() {
             <div className="mt-4 grid grid-cols-2 gap-3">
               <div className="rounded-xl border border-borderSubtle bg-bg p-3">
                 <p className="text-xs text-textSecondary">Duration</p>
-                <p className="tabular-nums text-lg font-bold text-textPrimary">{formatDuration(elapsed)}</p>
+                <p className="tabular-nums text-lg font-bold text-textPrimary">{formatDuration(computeElapsedSeconds())}</p>
               </div>
               <div className="rounded-xl border border-borderSubtle bg-bg p-3">
                 <p className="text-xs text-textSecondary">Volume</p>
