@@ -137,6 +137,11 @@ export function SettingsPage() {
     } catch {
       // allow local logout even if offline
     }
+    try {
+      localStorage.removeItem('gym_tracker_cached_user_v2');
+    } catch {
+      // ignore
+    }
     resetForLogout();
     navigate('/auth', { replace: true });
   };
