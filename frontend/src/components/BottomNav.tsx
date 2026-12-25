@@ -1,9 +1,8 @@
 import { NavLink } from 'react-router-dom';
-import { CalendarDays, Clock, Home, TrendingUp } from 'lucide-react';
+import { Clock, Home, TrendingUp } from 'lucide-react';
 
 const NAV_ITEMS = [
   { to: '/', label: 'Home', icon: Home },
-  { to: '/routine', label: 'Routine', icon: CalendarDays },
   { to: '/progress', label: 'Progress', icon: TrendingUp },
   { to: '/history', label: 'History', icon: Clock },
 ];
@@ -14,7 +13,7 @@ export function BottomNav() {
       aria-label="Primary navigation"
       className="fixed bottom-0 left-0 right-0 z-40 border-t border-borderSubtle bg-surface/95 backdrop-blur-md safe-bottom"
     >
-      <div className="mx-auto grid max-w-lg grid-cols-4">
+      <div className="mx-auto grid max-w-lg grid-cols-3">
         {NAV_ITEMS.map(({ to, label, icon: Icon }) => (
           <NavLink
             key={to}

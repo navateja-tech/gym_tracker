@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight, Play, RotateCcw, Settings } from 'lucide-react';
+import { CalendarDays, ChevronRight, Play, Settings } from 'lucide-react';
 import { useAppStore } from '../stores/appStore';
 import { apiRequest } from '../services/api';
 import { db, scopedKey } from '../services/db';
@@ -209,14 +209,24 @@ export function HomePage() {
             {selectedWeekday === todayWeekday ? "Today's Workout" : WEEKDAY_SHORT[selectedWeekday] + ' Workout'}
           </h1>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate('/settings')}
-          aria-label="Open settings"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary transition hover:bg-elevated"
-        >
-          <Settings className="h-5 w-5" />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate('/routine')}
+            aria-label="Open routine"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary transition hover:bg-elevated"
+          >
+            <CalendarDays className="h-5 w-5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate('/settings')}
+            aria-label="Open settings"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary transition hover:bg-elevated"
+          >
+            <Settings className="h-5 w-5" />
+          </button>
+        </div>
       </div>
 
       {/* Weekly Calendar Strip */}
@@ -263,6 +273,35 @@ export function HomePage() {
           );
         })}
       </div>
+
+      {/* Subtle Inline Resume Session Card */}
+      {activeSession && (
+        <button
+          type="button"
+          onClick={() => navigate(`/workout/${activeSession.id}`)}
+          className="mt-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-accent/35 bg-surface px-4 py-3 text-left transition hover:bg-elevated"
+        >
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-accent" />
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-textPrimary">
+                {activeSession.name}
+              </p>
+              <p className="text-xs text-textSecondary">
+                In progress ·{' '}
+                {activeSession.exercises.reduce(
+                  (acc, ex) => acc + ex.sets.filter((s) => s.is_completed).length,
+                  0
+                )}{' '}
+                sets logged
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent">
+            Resume <ChevronRight className="h-3.5 w-3.5" />
+          </span>
+        </button>
+      )}
 
       {/* Workout Summary Card */}
       {!activeRoutine ? (
@@ -349,29 +388,19 @@ export function HomePage() {
       {/* Fixed Primary CTA Above Bottom Nav */}
       <div className="fixed bottom-[calc(58px+env(safe-area-inset-bottom,0px))] left-0 right-0 z-30 bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pb-3 pt-4">
         <div className="mx-auto max-w-lg">
-          {activeSession ? (
-            <button
-              type="button"
-              onClick={() => navigate(`/workout/${activeSession.id}`)}
-              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-accent text-[15px] font-bold text-bg shadow-lg transition hover:brightness-105"
-            >
-              <RotateCcw className="h-4 w-4" /> Resume Workout
-            </button>
-          ) : (
-            <button
-              type="button"
-              disabled={starting}
-              onClick={() =>
-                selectedDay && !selectedDay.is_rest_day
-                  ? startWorkout(selectedDay)
-                  : startWorkout(null, 'Custom Workout')
-              }
-              className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-accent text-[15px] font-bold text-bg shadow-lg transition hover:brightness-105 disabled:opacity-60"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              {selectedDay && !selectedDay.is_rest_day ? 'Start Workout' : 'Start Custom Workout'}
-            </button>
-          )}
+          <button
+            type="button"
+            disabled={starting}
+            onClick={() =>
+              selectedDay && !selectedDay.is_rest_day
+                ? startWorkout(selectedDay)
+                : startWorkout(null, 'Custom Workout')
+            }
+            className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl bg-accent text-[15px] font-bold text-bg shadow-lg transition hover:brightness-105 disabled:opacity-60"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            {selectedDay && !selectedDay.is_rest_day ? 'Start Workout' : 'Start Custom Workout'}
+          </button>
         </div>
       </div>
     </div>

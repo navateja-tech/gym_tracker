@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowUp,
   Check,
   ChevronDown,
@@ -18,6 +20,7 @@ import { Exercise, Routine, RoutineDay, RoutineExercise } from '../types';
 import { WEEKDAY_NAMES, WEEKDAY_SHORT } from '../utils/format';
 
 export function RoutinePage() {
+  const navigate = useNavigate();
   const { routines, setRoutines } = useAppStore();
   const [selectedRoutineId, setSelectedRoutineId] = useState<string | null>(
     () => routines.find((r) => r.is_active)?.id || routines[0]?.id || null
@@ -222,8 +225,18 @@ export function RoutinePage() {
   return (
     <div className="mx-auto max-w-lg px-4 pb-28 safe-top">
       {/* Minimal Header */}
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold tracking-tight text-textPrimary">Routine</h1>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            aria-label="Back to Home"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </button>
+          <h1 className="text-2xl font-bold tracking-tight text-textPrimary">Routine</h1>
+        </div>
         <button
           type="button"
           onClick={() => setShowCreateForm((v) => !v)}

@@ -12,6 +12,7 @@ import { OnboardingPage } from './pages/OnboardingPage';
 import { ProgressPage } from './pages/ProgressPage';
 import { RoutinePage } from './pages/RoutinePage';
 import { SettingsPage } from './pages/SettingsPage';
+import { WELCOME_SEEN_KEY, WelcomePage } from './pages/WelcomePage';
 import { apiRequest } from './services/api';
 import { db, scopedKey } from './services/db';
 import { runSyncCycle } from './services/sync';
@@ -137,19 +138,42 @@ function AppShell() {
   }
 
   const isPublic = location.pathname === '/auth';
+  const welcomeSeen = (() => {
+    try {
+      return sessionStorage.getItem(WELCOME_SEEN_KEY) === '1';
+    } catch {
+      return true;
+    }
+  })();
   const hideBottomNav =
     isPublic ||
+    location.pathname === '/welcome' ||
     location.pathname.startsWith('/onboarding') ||
     location.pathname.startsWith('/workout/') ||
-    location.pathname.startsWith('/settings');
+    location.pathname.startsWith('/settings') ||
+    location.pathname.startsWith('/routine');
 
   return (
     <div className="min-h-[100dvh] bg-bg text-textPrimary">
       <RestTimer />
       <Routes>
         <Route path="/auth" element={user ? <Navigate to="/" replace /> : <AuthPage />} />
+        <Route path="/welcome" element={user ? <WelcomePage /> : <Navigate to="/auth" replace />} />
         <Route path="/onboarding" element={user ? <OnboardingPage /> : <Navigate to="/auth" replace />} />
-        <Route path="/" element={user ? <HomePage /> : <Navigate to="/auth" replace />} />
+        <Route
+          path="/"
+          element={
+            user ? (
+              welcomeSeen ? (
+                <HomePage />
+              ) : (
+                <Navigate to="/welcome" replace />
+              )
+            ) : (
+              <Navigate to="/auth" replace />
+            )
+          }
+        />
         <Route path="/routine" element={user ? <RoutinePage /> : <Navigate to="/auth" replace />} />
         <Route path="/progress" element={user ? <ProgressPage /> : <Navigate to="/auth" replace />} />
         <Route path="/history" element={user ? <HistoryPage /> : <Navigate to="/auth" replace />} />
