@@ -1,0 +1,59 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root,
+.dark {
+  --color-bg: #0F1115;
+  --color-surface: #181C22;
+  --color-elevated: #20252D;
+  --color-text-primary: #F8FAFC;
+  --color-text-secondary: #94A3B8;
+  --color-border: #2A303A;
+}
+
+.light {
+  --color-bg: #F4F6F9;
+  --color-surface: #FFFFFF;
+  --color-elevated: #E9EEF4;
+  --color-text-primary: #0F172A;
+  --color-text-secondary: #475569;
+  --color-border: #CBD5E1;
+}
+
+html,
+body {
+  background-color: var(--color-bg);
+  color: var(--color-text-primary);
+  overscroll-behavior-y: none;
+  -webkit-tap-highlight-color: transparent;
+  overflow-x: hidden;
+  min-height: 100dvh;
+}
+
+/* Prevent iOS Safari accidental zoom on input focus */
+input,
+select,
+textarea {
+  font-size: 16px;
+}
+
+/* Hide number input spinners for clean mobile logging */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type='number'] {
+  -moz-appearance: textfield;
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
