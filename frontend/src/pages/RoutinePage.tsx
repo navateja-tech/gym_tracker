@@ -3,7 +3,10 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  MoreHorizontal,
   Plus,
   Sparkles,
   Trash2,
@@ -20,7 +23,9 @@ export function RoutinePage() {
     () => routines.find((r) => r.is_active)?.id || routines[0]?.id || null
   );
   const [selectedWeekday, setSelectedWeekday] = useState(0);
+  const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [applyToLinked, setApplyToLinked] = useState(false);
   const [newRoutineName, setNewRoutineName] = useState('');
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -29,7 +34,7 @@ export function RoutinePage() {
 
   const showToast = (msg: string) => {
     setToast(msg);
-    window.setTimeout(() => setToast(''), 2200);
+    window.setTimeout(() => setToast(''), 2000);
   };
 
   const activeRoutine = useMemo(
@@ -57,10 +62,11 @@ export function RoutinePage() {
 
   const handleLoadPredefined = async () => {
     setSaving(true);
+    setMenuOpen(false);
     try {
       const r = await apiRequest<Routine>('/api/v1/routines/load-predefined', { method: 'POST' });
       replaceRoutineInState(r);
-      showToast('Loaded My 6-Day Gym Split');
+      showToast('6-Day Split loaded');
     } finally {
       setSaving(false);
     }
@@ -95,32 +101,35 @@ export function RoutinePage() {
 
   const handleDuplicate = async () => {
     if (!activeRoutine) return;
+    setMenuOpen(false);
     const copy = await apiRequest<Routine>(`/api/v1/routines/${activeRoutine.id}/duplicate`, {
       method: 'POST',
     });
     setRoutines([copy, ...routines]);
     setSelectedRoutineId(copy.id);
-    showToast('Routine duplicated');
+    showToast('Duplicated');
   };
 
   const handleActivate = async () => {
     if (!activeRoutine) return;
+    setMenuOpen(false);
     const updated = await apiRequest<Routine>(`/api/v1/routines/${activeRoutine.id}`, {
       method: 'PATCH',
       body: JSON.stringify({ is_active: true }),
     });
     replaceRoutineInState(updated);
-    showToast('Activated routine');
+    showToast('Set as active');
   };
 
   const handleDeleteRoutine = async () => {
     if (!activeRoutine) return;
-    if (!window.confirm(`Delete "${activeRoutine.name}"? Completed workout history will NOT be affected.`)) return;
+    setMenuOpen(false);
+    if (!window.confirm(`Delete "${activeRoutine.name}"? Past workouts are kept safe.`)) return;
     await apiRequest(`/api/v1/routines/${activeRoutine.id}`, { method: 'DELETE' });
     const remaining = routines.filter((r) => r.id !== activeRoutine.id);
     setRoutines(remaining);
     setSelectedRoutineId(remaining[0]?.id || null);
-    showToast('Routine deleted');
+    showToast('Deleted');
   };
 
   const saveDay = async (day: RoutineDay) => {
@@ -154,7 +163,7 @@ export function RoutinePage() {
         }
       );
       replaceRoutineInState(updated);
-      showToast(applyToLinked && day.linked_day_id ? 'Saved both matching days' : 'Day saved');
+      showToast(applyToLinked && day.linked_day_id ? 'Saved both days' : 'Saved');
     } finally {
       setSaving(false);
     }
@@ -193,6 +202,7 @@ export function RoutinePage() {
     if (target < 0 || target >= currentDay.exercises.length) return;
     const copy = [...currentDay.exercises];
     [copy[idx], copy[target]] = [copy[target], copy[idx]];
+    setExpandedIdx(target);
     await saveDay({ ...currentDay, exercises: copy });
   };
 
@@ -204,46 +214,37 @@ export function RoutinePage() {
 
   const removeExercise = async (idx: number) => {
     if (!currentDay) return;
+    setExpandedIdx(null);
     const copy = currentDay.exercises.filter((_, i) => i !== idx);
     await saveDay({ ...currentDay, exercises: copy });
   };
 
   return (
     <div className="mx-auto max-w-lg px-4 pb-28 safe-top">
-      <div className="flex items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold text-textPrimary">Routines</h1>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={handleLoadPredefined}
-            disabled={saving}
-            className="inline-flex min-h-[38px] items-center gap-1 rounded-full border border-borderSubtle bg-surface px-3 text-xs font-medium text-accent"
-          >
-            <Sparkles className="h-3.5 w-3.5" /> 6-Day Split
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCreateForm((v) => !v)}
-            className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-accent px-3 text-xs font-semibold text-bg"
-          >
-            <Plus className="h-4 w-4" /> New
-          </button>
-        </div>
+      {/* Minimal Header */}
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-bold tracking-tight text-textPrimary">Routine</h1>
+        <button
+          type="button"
+          onClick={() => setShowCreateForm((v) => !v)}
+          className="inline-flex min-h-[38px] items-center gap-1 rounded-full bg-accent px-3.5 text-xs font-semibold text-bg"
+        >
+          <Plus className="h-4 w-4" /> New
+        </button>
       </div>
 
       {toast && (
-        <div className="mt-3 rounded-xl border border-accent/40 bg-accent/10 px-3 py-2 text-xs font-medium text-accent">
-          {toast}
-        </div>
+        <p className="mt-2 text-xs font-medium text-accent">{toast}</p>
       )}
 
       {showCreateForm && (
-        <form onSubmit={handleCreateRoutine} className="mt-4 flex gap-2">
+        <form onSubmit={handleCreateRoutine} className="mt-3 flex gap-2">
           <input
             value={newRoutineName}
             onChange={(e) => setNewRoutineName(e.target.value)}
-            placeholder="Routine name (e.g. Upper / Lower)"
-            className="min-h-[44px] flex-1 rounded-xl border border-borderSubtle bg-surface px-3 text-sm text-textPrimary outline-none focus:border-accent"
+            placeholder="Routine name…"
+            autoFocus
+            className="min-h-[44px] flex-1 rounded-xl border border-borderSubtle bg-surface px-3.5 text-sm text-textPrimary outline-none focus:border-accent"
             required
           />
           <button
@@ -251,92 +252,120 @@ export function RoutinePage() {
             disabled={saving}
             className="min-h-[44px] rounded-xl bg-accent px-4 text-sm font-semibold text-bg"
           >
-            Create
+            Save
           </button>
         </form>
       )}
 
       {routines.length === 0 ? (
-        <div className="mt-8 rounded-card border border-borderSubtle bg-surface p-6 text-center">
-          <p className="text-sm text-textSecondary">No routines yet. Load your predefined 6-day split or create a new one.</p>
+        <div className="mt-10 rounded-card border border-borderSubtle bg-surface p-6 text-center">
+          <p className="text-sm text-textSecondary">No routine yet.</p>
           <button
             type="button"
+            disabled={saving}
             onClick={handleLoadPredefined}
             className="mt-4 inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-accent px-5 text-sm font-semibold text-bg"
           >
-            <Sparkles className="h-4 w-4" /> Load My 6-Day Gym Split
+            <Sparkles className="h-4 w-4" /> Load My 6-Day Split
           </button>
         </div>
       ) : (
         <>
-          {/* Routine Selector */}
-          <div className="mt-4 flex gap-2 overflow-x-auto pb-1">
-            {routines.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setSelectedRoutineId(r.id)}
-                className={`min-h-[38px] shrink-0 rounded-full border px-3.5 text-xs font-medium ${
-                  activeRoutine?.id === r.id
-                    ? 'border-accent bg-accent/15 text-accent'
-                    : 'border-borderSubtle bg-surface text-textSecondary'
-                }`}
-              >
-                {r.name}
-                {r.is_active ? ' • Active' : ''}
-              </button>
-            ))}
-          </div>
+          {/* Compact Routine Picker + Overflow Menu */}
+          <div className="relative mt-4 flex items-center gap-2">
+            <select
+              value={activeRoutine?.id || ''}
+              onChange={(e) => {
+                setSelectedRoutineId(e.target.value);
+                setExpandedIdx(null);
+              }}
+              aria-label="Select routine"
+              className="min-h-[44px] flex-1 rounded-xl border border-borderSubtle bg-surface px-3 text-sm font-semibold text-textPrimary outline-none focus:border-accent"
+            >
+              {routines.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                  {r.is_active ? ' (Active)' : ''}
+                </option>
+              ))}
+            </select>
 
-          {activeRoutine && (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {!activeRoutine.is_active && (
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-label="Routine options"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textSecondary"
+            >
+              <MoreHorizontal className="h-5 w-5" />
+            </button>
+
+            {menuOpen && activeRoutine && (
+              <div className="absolute right-0 top-12 z-20 w-48 overflow-hidden rounded-xl border border-borderSubtle bg-elevated py-1 shadow-xl">
+                {!activeRoutine.is_active && (
+                  <button
+                    type="button"
+                    onClick={handleActivate}
+                    className="flex min-h-[42px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-accent hover:bg-surface"
+                  >
+                    <Check className="h-4 w-4" /> Set Active
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handleActivate}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-accent/40 bg-accent/10 px-2.5 text-xs font-medium text-accent"
+                  onClick={handleLoadPredefined}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-textPrimary hover:bg-surface"
                 >
-                  <Check className="h-3.5 w-3.5" /> Set Active
+                  <Sparkles className="h-4 w-4 text-accent" /> Load 6-Day Split
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={handleDuplicate}
-                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-borderSubtle bg-surface px-2.5 text-xs text-textPrimary"
-              >
-                <Copy className="h-3.5 w-3.5" /> Duplicate
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteRoutine}
-                className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-danger/30 bg-danger/10 px-2.5 text-xs text-danger"
-              >
-                <Trash2 className="h-3.5 w-3.5" /> Delete
-              </button>
-            </div>
-          )}
-
-          {/* Day Selector */}
-          <div className="mt-4 grid grid-cols-7 gap-1">
-            {WEEKDAY_SHORT.map((label, weekday) => (
-              <button
-                key={label}
-                type="button"
-                onClick={() => setSelectedWeekday(weekday)}
-                className={`min-h-[40px] rounded-lg border text-xs font-semibold ${
-                  selectedWeekday === weekday
-                    ? 'border-accent bg-accent/15 text-accent'
-                    : 'border-borderSubtle bg-surface text-textSecondary'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+                <button
+                  type="button"
+                  onClick={handleDuplicate}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-textPrimary hover:bg-surface"
+                >
+                  <Copy className="h-4 w-4 text-textSecondary" /> Duplicate
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeleteRoutine}
+                  className="flex min-h-[42px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-danger hover:bg-surface"
+                >
+                  <Trash2 className="h-4 w-4" /> Delete Routine
+                </button>
+              </div>
+            )}
           </div>
 
+          {/* Clean Weekday Tabs */}
+          <div className="mt-4 grid grid-cols-7 gap-1">
+            {WEEKDAY_SHORT.map((label, weekday) => {
+              const isSelected = selectedWeekday === weekday;
+              const dayObj = activeRoutine?.days.find((d) => d.weekday === weekday);
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => {
+                    setSelectedWeekday(weekday);
+                    setExpandedIdx(null);
+                  }}
+                  className={`flex min-h-[42px] flex-col items-center justify-center rounded-xl text-xs font-semibold transition ${
+                    isSelected
+                      ? 'bg-accent text-bg'
+                      : dayObj?.is_rest_day
+                      ? 'bg-surface/50 text-textSecondary/60'
+                      : 'bg-surface text-textSecondary'
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Day Panel */}
           {currentDay && (
-            <div className="mt-4 space-y-3 rounded-card border border-borderSubtle bg-surface p-4">
-              <div className="flex items-center justify-between gap-2">
+            <div className="mt-4">
+              <div className="flex items-center justify-between gap-3 px-0.5">
                 <input
                   value={currentDay.name}
                   onChange={(e) => {
@@ -344,133 +373,184 @@ export function RoutinePage() {
                     if (!activeRoutine) return;
                     const updated = {
                       ...activeRoutine,
-                      days: activeRoutine.days.map((d) => (d.weekday === currentDay.weekday ? { ...d, name } : d)),
+                      days: activeRoutine.days.map((d) =>
+                        d.weekday === currentDay.weekday ? { ...d, name } : d
+                      ),
                     };
                     setRoutines(routines.map((r) => (r.id === updated.id ? updated : r)));
                   }}
                   onBlur={() => saveDay(currentDay)}
-                  className="min-h-[40px] flex-1 rounded-lg border border-borderSubtle bg-elevated px-3 text-sm font-semibold text-textPrimary outline-none focus:border-accent"
+                  aria-label="Workout day name"
+                  className="min-h-[38px] flex-1 bg-transparent text-lg font-bold text-textPrimary outline-none focus:text-accent"
                 />
-                <label className="flex shrink-0 items-center gap-1.5 text-xs text-textSecondary">
+                <label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs text-textSecondary">
                   <input
                     type="checkbox"
                     checked={currentDay.is_rest_day}
                     onChange={(e) => saveDay({ ...currentDay, is_rest_day: e.target.checked })}
-                    className="accent-accent"
+                    className="h-4 w-4 accent-accent"
                   />
                   Rest
                 </label>
               </div>
 
-              {currentDay.linked_day_id && (
-                <label className="flex items-center gap-2 text-xs text-textSecondary">
+              {currentDay.linked_day_id && !currentDay.is_rest_day && (
+                <label className="mt-1 flex cursor-pointer items-center gap-2 px-0.5 text-xs text-textSecondary">
                   <input
                     type="checkbox"
                     checked={applyToLinked}
                     onChange={(e) => setApplyToLinked(e.target.checked)}
                     className="accent-accent"
                   />
-                  Apply edits to matching paired day (e.g. Mon ↔ Fri)
+                  Sync edits with paired day
                 </label>
               )}
 
-              {!currentDay.is_rest_day && (
-                <>
-                  <div className="divide-y divide-borderSubtle">
-                    {currentDay.exercises.map((ex, idx) => (
-                      <div key={ex.id || idx} className="py-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-medium text-textPrimary">
-                              {ex.exercise_name || 'Exercise'}
-                            </p>
-                            <p className="text-[11px] text-textSecondary">
-                              {ex.section_label}
-                              {ex.is_warmup ? ' • Warm-up' : ''}
-                            </p>
-                          </div>
-                          <div className="flex shrink-0 items-center gap-1">
+              {currentDay.is_rest_day ? (
+                <div className="mt-4 rounded-card border border-borderSubtle bg-surface py-10 text-center">
+                  <p className="text-sm font-medium text-textPrimary">Rest Day</p>
+                  <p className="mt-1 text-xs text-textSecondary">Uncheck Rest to add exercises.</p>
+                </div>
+              ) : (
+                <div className="mt-3 overflow-hidden rounded-card border border-borderSubtle bg-surface">
+                  {currentDay.exercises.length === 0 ? (
+                    <p className="px-4 py-8 text-center text-xs text-textSecondary">
+                      No exercises yet. Tap Add Exercise below.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-borderSubtle">
+                      {currentDay.exercises.map((ex, idx) => {
+                        const isOpen = expandedIdx === idx;
+                        return (
+                          <div key={ex.id || idx}>
                             <button
                               type="button"
-                              onClick={() => moveExercise(idx, -1)}
-                              aria-label="Move up"
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-borderSubtle bg-elevated text-textSecondary"
+                              onClick={() => setExpandedIdx(isOpen ? null : idx)}
+                              className="flex min-h-[56px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-elevated/50"
                             >
-                              <ArrowUp className="h-3.5 w-3.5" />
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium text-textPrimary">
+                                  {ex.exercise_name || 'Exercise'}
+                                </p>
+                                <p className="mt-0.5 text-xs tabular-nums text-textSecondary">
+                                  {ex.target_sets} × {ex.target_min_reps ?? 8}–{ex.target_max_reps ?? 12} · {ex.rest_seconds}s
+                                  {ex.is_warmup ? ' · Warm-up' : ''}
+                                </p>
+                              </div>
+                              {isOpen ? (
+                                <ChevronUp className="h-4 w-4 shrink-0 text-textSecondary" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4 shrink-0 text-textSecondary" />
+                              )}
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => moveExercise(idx, 1)}
-                              aria-label="Move down"
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-borderSubtle bg-elevated text-textSecondary"
-                            >
-                              <ArrowDown className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => removeExercise(idx)}
-                              aria-label="Remove exercise"
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-danger/30 bg-danger/10 text-danger"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
 
-                        <div className="mt-2.5 grid grid-cols-4 gap-2 text-xs">
-                          <div>
-                            <label className="text-[10px] text-textSecondary">Sets</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              defaultValue={ex.target_sets}
-                              onBlur={(e) => updateExerciseField(idx, { target_sets: Math.max(1, Number(e.target.value) || 3) })}
-                              className="mt-0.5 min-h-[34px] w-full rounded-lg border border-borderSubtle bg-elevated px-2 tabular-nums text-textPrimary"
-                            />
+                            {isOpen && (
+                              <div className="space-y-3 border-t border-borderSubtle bg-elevated/40 px-4 py-3">
+                                <div className="grid grid-cols-4 gap-2 text-xs">
+                                  <div>
+                                    <label className="text-[10px] text-textSecondary">Sets</label>
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      defaultValue={ex.target_sets}
+                                      onBlur={(e) =>
+                                        updateExerciseField(idx, {
+                                          target_sets: Math.max(1, Number(e.target.value) || 3),
+                                        })
+                                      }
+                                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-borderSubtle bg-surface px-2 text-center tabular-nums text-textPrimary"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[10px] text-textSecondary">Min</label>
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      defaultValue={ex.target_min_reps ?? 8}
+                                      onBlur={(e) =>
+                                        updateExerciseField(idx, {
+                                          target_min_reps: Number(e.target.value) || 8,
+                                        })
+                                      }
+                                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-borderSubtle bg-surface px-2 text-center tabular-nums text-textPrimary"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[10px] text-textSecondary">Max</label>
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      defaultValue={ex.target_max_reps ?? 12}
+                                      onBlur={(e) =>
+                                        updateExerciseField(idx, {
+                                          target_max_reps: Number(e.target.value) || 12,
+                                        })
+                                      }
+                                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-borderSubtle bg-surface px-2 text-center tabular-nums text-textPrimary"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="text-[10px] text-textSecondary">Rest (s)</label>
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      defaultValue={ex.rest_seconds}
+                                      onBlur={(e) =>
+                                        updateExerciseField(idx, {
+                                          rest_seconds: Number(e.target.value) || 90,
+                                        })
+                                      }
+                                      className="mt-0.5 min-h-[38px] w-full rounded-lg border border-borderSubtle bg-surface px-2 text-center tabular-nums text-textPrimary"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="flex items-center justify-between pt-0.5">
+                                  <div className="flex gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => moveExercise(idx, -1)}
+                                      disabled={idx === 0}
+                                      aria-label="Move up"
+                                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-borderSubtle bg-surface text-textSecondary disabled:opacity-40"
+                                    >
+                                      <ArrowUp className="h-4 w-4" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => moveExercise(idx, 1)}
+                                      disabled={idx === currentDay.exercises.length - 1}
+                                      aria-label="Move down"
+                                      className="flex h-9 w-9 items-center justify-center rounded-lg border border-borderSubtle bg-surface text-textSecondary disabled:opacity-40"
+                                    >
+                                      <ArrowDown className="h-4 w-4" />
+                                    </button>
+                                  </div>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => removeExercise(idx)}
+                                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-3 text-xs font-medium text-danger"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" /> Remove
+                                  </button>
+                                </div>
+                              </div>
+                            )}
                           </div>
-                          <div>
-                            <label className="text-[10px] text-textSecondary">Min</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              defaultValue={ex.target_min_reps ?? 8}
-                              onBlur={(e) => updateExerciseField(idx, { target_min_reps: Number(e.target.value) || 8 })}
-                              className="mt-0.5 min-h-[34px] w-full rounded-lg border border-borderSubtle bg-elevated px-2 tabular-nums text-textPrimary"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] text-textSecondary">Max</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              defaultValue={ex.target_max_reps ?? 12}
-                              onBlur={(e) => updateExerciseField(idx, { target_max_reps: Number(e.target.value) || 12 })}
-                              className="mt-0.5 min-h-[34px] w-full rounded-lg border border-borderSubtle bg-elevated px-2 tabular-nums text-textPrimary"
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[10px] text-textSecondary">Rest (s)</label>
-                            <input
-                              type="number"
-                              inputMode="numeric"
-                              defaultValue={ex.rest_seconds}
-                              onBlur={(e) => updateExerciseField(idx, { rest_seconds: Number(e.target.value) || 90 })}
-                              className="mt-0.5 min-h-[34px] w-full rounded-lg border border-borderSubtle bg-elevated px-2 tabular-nums text-textPrimary"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   <button
                     type="button"
                     onClick={() => setPickerOpen(true)}
-                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-accent/50 bg-accent/5 text-sm font-medium text-accent"
+                    className="flex min-h-[48px] w-full items-center justify-center gap-1.5 border-t border-borderSubtle text-sm font-semibold text-accent transition hover:bg-accent/5"
                   >
                     <Plus className="h-4 w-4" /> Add Exercise
                   </button>
-                </>
+                </div>
               )}
             </div>
           )}
