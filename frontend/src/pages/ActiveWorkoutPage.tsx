@@ -2,18 +2,21 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
-  CheckCircle2,
+  Check,
   ChevronRight,
-  Flag,
+  Circle,
+  Maximize2,
+  MoreHorizontal,
   Pause,
   Play,
   Plus,
   SkipForward,
+  Timer,
   Trash2,
 } from 'lucide-react';
 import { ExercisePickerModal } from '../components/ExercisePickerModal';
-import { SyncBadge } from '../components/SyncBadge';
 import { useAppStore } from '../stores/appStore';
+import { useTimerStore } from '../stores/timerStore';
 import { db, scopedKey } from '../services/db';
 import { enqueueSyncOperation, runSyncCycle } from '../services/sync';
 import { Exercise, WorkoutExercise, WorkoutSession } from '../types';
@@ -24,6 +27,7 @@ export function ActiveWorkoutPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
   const { user, sessions, upsertSessionLocal, removeSessionLocal, setSyncState } = useAppStore();
+  const timer = useTimerStore();
   const unit = user?.preferences?.unit_system || 'kg';
 
   const session = useMemo(
@@ -32,7 +36,9 @@ export function ActiveWorkoutPage() {
   );
 
   const [elapsed, setElapsed] = useState(0);
+  const [timerDisplay, setTimerDisplay] = useState(0);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [showSummary, setShowSummary] = useState(false);
   const [savingFinish, setSavingFinish] = useState(false);
 
@@ -40,11 +46,12 @@ export function ActiveWorkoutPage() {
     if (!session) return;
     const calc = () => {
       const start = new Date(session.started_at).getTime();
-      const end = session.status === 'paused' && session.paused_at
-        ? new Date(session.paused_at).getTime()
-        : session.ended_at
-        ? new Date(session.ended_at).getTime()
-        : Date.now();
+      const end =
+        session.status === 'paused' && session.paused_at
+          ? new Date(session.paused_at).getTime()
+          : session.ended_at
+          ? new Date(session.ended_at).getTime()
+          : Date.now();
       return Math.max(0, Math.floor((end - start) / 1000) - (session.total_paused_seconds || 0));
     };
     setElapsed(calc());
@@ -52,6 +59,13 @@ export function ActiveWorkoutPage() {
     const id = window.setInterval(() => setElapsed(calc()), 1000);
     return () => window.clearInterval(id);
   }, [session?.id, session?.started_at, session?.status, session?.paused_at, session?.ended_at, session?.total_paused_seconds]);
+
+  useEffect(() => {
+    const update = () => setTimerDisplay(timer.getRemainingSeconds());
+    update();
+    const id = window.setInterval(update, 500);
+    return () => window.clearInterval(id);
+  }, [timer.isRunning, timer.isPaused, timer.endsAtMs, timer.remainingWhenPausedMs]);
 
   const persistSession = async (next: WorkoutSession, immediateSync = false) => {
     if (!user) return;
@@ -95,18 +109,34 @@ export function ActiveWorkoutPage() {
   }
 
   const completedSets = session.exercises.reduce(
-    (acc, ex) => acc + ex.sets.filter((s) => s.is_completed).length,
+    (acc, ex) => acc + ex.sets.filter((s) => s.is_completed && s.set_type !== 'warmup').length,
     0
   );
-  const totalPlannedSets = session.exercises.reduce((acc, ex) => acc + Math.max(ex.sets.length, ex.target_sets), 0);
-  const completedExercises = session.exercises.filter((ex) => ex.is_completed || ex.is_skipped).length;
+  const totalWorkingSets = session.exercises.reduce(
+    (acc, ex) => acc + (ex.is_warmup ? 0 : Math.max(ex.sets.length, ex.target_sets)),
+    0
+  );
+  const completedExercises = session.exercises.filter((ex) => {
+    const done = ex.sets.filter((s) => s.is_completed).length;
+    return ex.is_completed || (done > 0 && done >= ex.sets.length);
+  }).length;
   const totalReps = session.exercises.reduce(
-    (acc, ex) => acc + ex.sets.reduce((sAcc, st) => sAcc + (st.is_completed && st.set_type !== 'warmup' ? st.reps || 0 : 0), 0),
+    (acc, ex) =>
+      acc +
+      ex.sets.reduce((sAcc, st) => sAcc + (st.is_completed && st.set_type !== 'warmup' ? st.reps || 0 : 0), 0),
     0
   );
   const volumeKg = calculateSessionVolumeKg(session);
 
+  const activeExercise =
+    session.exercises.find((ex) => {
+      if (ex.is_skipped || ex.is_completed) return false;
+      const done = ex.sets.filter((s) => s.is_completed).length;
+      return done < ex.sets.length;
+    }) || session.exercises[0];
+
   const togglePause = () => {
+    setMenuOpen(false);
     const nowIso = new Date().toISOString();
     if (session.status === 'in_progress') {
       persistSession({ ...session, status: 'paused', paused_at: nowIso });
@@ -118,6 +148,18 @@ export function ActiveWorkoutPage() {
         status: 'in_progress',
         paused_at: null,
         total_paused_seconds: (session.total_paused_seconds || 0) + extraPaused,
+      });
+    }
+  };
+
+  const handleOpenRestTimer = () => {
+    if (timer.isRunning) {
+      timer.setExpanded(true);
+    } else {
+      timer.start({
+        seconds: activeExercise?.rest_seconds || user?.preferences?.default_rest_seconds || 90,
+        exerciseName: activeExercise?.exercise_name_snapshot || session.name,
+        expand: true,
       });
     }
   };
@@ -157,14 +199,6 @@ export function ActiveWorkoutPage() {
     persistSession({ ...session, exercises: [...session.exercises, newWe] });
   };
 
-  const handleSkipExercise = (e: React.MouseEvent, weId: string) => {
-    e.stopPropagation();
-    persistSession({
-      ...session,
-      exercises: session.exercises.map((x) => (x.id === weId ? { ...x, is_skipped: !x.is_skipped } : x)),
-    });
-  };
-
   const handleFinishWorkout = async () => {
     if (savingFinish) return;
     setSavingFinish(true);
@@ -187,149 +221,196 @@ export function ActiveWorkoutPage() {
 
   const handleDiscardWorkout = async () => {
     if (!user) return;
-    if (!window.confirm('Discard this workout? All logged sets in this session will be removed.')) return;
+    setMenuOpen(false);
+    if (!window.confirm('Discard this workout? All logged sets will be removed.')) return;
     await db.sessions.delete(scopedKey(user.id, session.id));
     await enqueueSyncOperation(user.id, 'workout_session', session.id, 'delete', session.version, {});
     removeSessionLocal(session.id);
     navigate('/', { replace: true });
   };
 
+  const progressPct =
+    totalWorkingSets > 0 ? Math.min(100, (completedSets / totalWorkingSets) * 100) : 0;
+
   return (
-    <div className="mx-auto min-h-[100dvh] max-w-lg bg-bg px-4 pb-28 safe-top-lg safe-bottom">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between gap-2">
+    <div className="mx-auto min-h-[100dvh] max-w-lg bg-bg px-4 pb-44 safe-top">
+      {/* Header */}
+      <div className="relative flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => navigate('/')}
-          aria-label="Save and return home"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textPrimary"
+          aria-label="Back to Home"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <div className="min-w-0 flex-1 text-center">
-          <p className="truncate text-sm font-semibold text-textPrimary">{session.name}</p>
-          <p className="tabular-nums text-xs font-medium text-accent">
-            {formatDuration(elapsed)} {session.status === 'paused' ? '• Paused' : ''}
-          </p>
-        </div>
-        <SyncBadge />
+        <h1 className="truncate text-center text-[17px] font-bold text-textPrimary">{session.name}</h1>
+        <button
+          type="button"
+          onClick={() => setMenuOpen((v) => !v)}
+          aria-label="Workout options"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary"
+        >
+          <MoreHorizontal className="h-5 w-5" />
+        </button>
+
+        {menuOpen && (
+          <div className="absolute right-0 top-12 z-20 w-48 overflow-hidden rounded-xl border border-borderSubtle bg-elevated py-1 shadow-xl">
+            <button
+              type="button"
+              onClick={togglePause}
+              className="flex min-h-[42px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-textPrimary hover:bg-surface"
+            >
+              {session.status === 'paused' ? <Play className="h-4 w-4 text-accent" /> : <Pause className="h-4 w-4" />}
+              {session.status === 'paused' ? 'Resume Timer' : 'Pause Workout'}
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardWorkout}
+              className="flex min-h-[42px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-danger hover:bg-surface"
+            >
+              <Trash2 className="h-4 w-4" /> Discard Workout
+            </button>
+          </div>
+        )}
       </div>
 
-      {/* Progress & Pause */}
-      <div className="mt-4 rounded-card border border-borderSubtle bg-surface p-3.5">
-        <div className="flex items-center justify-between text-xs text-textSecondary">
-          <span>
-            {completedExercises}/{session.exercises.length} exercises • {completedSets}/{totalPlannedSets} sets
+      {/* Compact Rest Timer Bar */}
+      <button
+        type="button"
+        onClick={handleOpenRestTimer}
+        className="mt-4 flex min-h-[50px] w-full items-center justify-between rounded-2xl border border-accent/60 bg-surface px-4 transition hover:bg-elevated"
+      >
+        <div className="flex items-center gap-2.5">
+          <Timer className="h-4 w-4 text-accent" />
+          <span className="text-sm font-semibold text-textPrimary">Rest Timer</span>
+        </div>
+        <div className="flex items-center gap-2 text-accent">
+          <span className="tabular-nums text-[15px] font-bold">
+            {timer.isRunning
+              ? formatDuration(timerDisplay)
+              : formatDuration(activeExercise?.rest_seconds || user?.preferences?.default_rest_seconds || 90)}
           </span>
-          <button
-            type="button"
-            onClick={togglePause}
-            className="inline-flex min-h-[30px] items-center gap-1 rounded-full border border-borderSubtle bg-elevated px-2.5 text-xs font-medium text-textPrimary"
-          >
-            {session.status === 'paused' ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-            {session.status === 'paused' ? 'Resume' : 'Pause'}
-          </button>
+          <Maximize2 className="h-4 w-4" />
         </div>
-        <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
-          <div
-            className="h-full rounded-full bg-accent transition-all"
-            style={{ width: `${totalPlannedSets > 0 ? Math.min(100, (completedSets / totalPlannedSets) * 100) : 0}%` }}
-          />
+      </button>
+
+      {/* Duration & Progress Card */}
+      <div className="mt-3.5 rounded-card border border-borderSubtle bg-surface p-4">
+        <div className="flex items-end justify-between gap-4">
+          <div>
+            <p className="text-xs text-textSecondary">Duration</p>
+            <p className="mt-0.5 tabular-nums text-[28px] font-bold leading-none text-textPrimary">
+              {formatDuration(elapsed)}
+            </p>
+          </div>
+          <div className="text-right">
+            <p className="text-sm font-semibold text-textPrimary">
+              {completedExercises} of {session.exercises.length} exercises
+            </p>
+            <p className="mt-0.5 text-xs text-textSecondary">
+              {completedSets} of {totalWorkingSets} working sets
+            </p>
+          </div>
+        </div>
+        <div className="mt-3.5 h-1.5 w-full overflow-hidden rounded-full bg-elevated">
+          <div className="h-full rounded-full bg-accent transition-all" style={{ width: `${progressPct}%` }} />
         </div>
       </div>
 
-      {/* Exercise List */}
+      {/* Exercise Cards */}
       <div className="mt-4 space-y-2.5">
         {session.exercises.map((ex) => {
           const doneCount = ex.sets.filter((s) => s.is_completed).length;
-          const allDone = doneCount > 0 && doneCount >= ex.sets.length;
+          const allDone = ex.is_completed || (doneCount > 0 && doneCount >= ex.sets.length);
+          const isActive = !allDone && !ex.is_skipped && activeExercise?.id === ex.id;
           return (
             <button
               key={ex.id}
               type="button"
               onClick={() => navigate(`/workout/${session.id}/exercise/${ex.id}`)}
-              className={`flex w-full items-center justify-between rounded-card border p-4 text-left transition ${
-                allDone || ex.is_completed
-                  ? 'border-accent/40 bg-accent/5'
-                  : ex.is_skipped
-                  ? 'border-borderSubtle bg-surface/50 opacity-60'
-                  : 'border-borderSubtle bg-surface hover:bg-elevated'
-              }`}
+              className={`flex min-h-[68px] w-full items-center justify-between rounded-2xl border px-4 py-3 text-left transition ${
+                isActive
+                  ? 'border-accent bg-accent/10'
+                  : 'border-borderSubtle bg-surface hover:bg-elevated/60'
+              } ${ex.is_skipped ? 'opacity-65' : ''}`}
             >
-              <div className="min-w-0 pr-3">
-                <div className="flex items-center gap-2">
-                  {(allDone || ex.is_completed) && <CheckCircle2 className="h-4 w-4 shrink-0 text-accent" />}
-                  <p className="truncate text-sm font-semibold text-textPrimary">{ex.exercise_name_snapshot}</p>
+              <div className="flex min-w-0 items-center gap-3.5">
+                {allDone ? (
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-accent bg-accent/15 text-accent">
+                    <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                  </span>
+                ) : isActive ? (
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-accent">
+                    <span className="h-2.5 w-2.5 rounded-full bg-accent" />
+                  </span>
+                ) : ex.is_skipped ? (
+                  <SkipForward className="h-5 w-5 shrink-0 text-textSecondary" />
+                ) : (
+                  <Circle className="h-6 w-6 shrink-0 text-textSecondary/60" strokeWidth={1.75} />
+                )}
+
+                <div className="min-w-0">
+                  <p
+                    className={`truncate text-[15px] font-semibold text-textPrimary ${
+                      ex.is_skipped ? 'line-through text-textSecondary' : ''
+                    }`}
+                  >
+                    {ex.exercise_name_snapshot}
+                  </p>
+                  <p className={`mt-0.5 text-xs ${isActive ? 'text-accent font-medium' : 'text-textSecondary'}`}>
+                    {ex.is_skipped
+                      ? 'Skipped'
+                      : allDone
+                      ? `${doneCount} / ${ex.sets.length} sets completed`
+                      : isActive
+                      ? `${doneCount} / ${ex.sets.length} sets · Active now`
+                      : `${doneCount} / ${ex.sets.length} sets`}
+                  </p>
                 </div>
-                <p className="mt-1 text-xs text-textSecondary">
-                  {ex.is_warmup ? 'Warm-up • ' : ''}
-                  {doneCount}/{ex.sets.length} sets • Target {ex.target_min_reps ?? 8}–{ex.target_max_reps ?? 12}
-                  {ex.is_skipped ? ' • Skipped' : ''}
-                </p>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  type="button"
-                  onClick={(e) => handleSkipExercise(e, ex.id)}
-                  aria-label="Skip exercise"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-borderSubtle bg-elevated text-textSecondary"
-                >
-                  <SkipForward className="h-3.5 w-3.5" />
-                </button>
-                <ChevronRight className="h-4 w-4 text-textSecondary" />
-              </div>
+              <ChevronRight className={`h-4 w-4 shrink-0 ${isActive ? 'text-accent' : 'text-textSecondary'}`} />
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={() => setPickerOpen(true)}
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-borderSubtle bg-surface text-sm font-semibold text-textPrimary transition hover:bg-elevated"
+        >
+          <Plus className="h-4 w-4 text-accent" /> Add Exercise
+        </button>
       </div>
 
-      {/* Add Exercise + Notes */}
-      <button
-        type="button"
-        onClick={() => setPickerOpen(true)}
-        className="mt-4 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-accent/50 bg-accent/5 text-sm font-medium text-accent"
-      >
-        <Plus className="h-4 w-4" /> Add Exercise
-      </button>
-
-      <div className="mt-4">
-        <label className="mb-1.5 block text-xs font-medium text-textSecondary">Workout Notes</label>
-        <textarea
-          rows={2}
-          value={session.notes}
-          onChange={(e) => persistSession({ ...session, notes: e.target.value })}
-          placeholder="How did today's session feel?"
-          className="w-full rounded-card border border-borderSubtle bg-surface px-3.5 py-2.5 text-sm text-textPrimary outline-none focus:border-accent"
-        />
-      </div>
-
-      {/* Fixed Finish Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-borderSubtle bg-surface/95 px-4 pt-4 backdrop-blur-md safe-bottom-bar">
-        <div className="mx-auto flex max-w-lg gap-3">
-          <button
-            type="button"
-            onClick={handleDiscardWorkout}
-            aria-label="Discard workout"
-            className="flex min-h-[48px] w-12 items-center justify-center rounded-xl border border-danger/40 bg-danger/10 text-danger"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
+      {/* Fixed Bottom Action Stack */}
+      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-borderSubtle bg-bg/95 px-4 pt-3 backdrop-blur-md safe-bottom-bar">
+        <div className="mx-auto max-w-lg space-y-2.5">
+          {activeExercise && (
+            <button
+              type="button"
+              onClick={() => navigate(`/workout/${session.id}/exercise/${activeExercise.id}`)}
+              className="flex min-h-[50px] w-full items-center justify-center rounded-2xl bg-accent text-[15px] font-bold text-bg transition hover:brightness-105"
+            >
+              Resume Current Exercise
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowSummary(true)}
-            className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-xl bg-accent text-base font-bold text-bg"
+            className="flex min-h-[48px] w-full items-center justify-center rounded-2xl border border-borderSubtle bg-surface text-[15px] font-semibold text-textPrimary transition hover:bg-elevated"
           >
-            <Flag className="h-4 w-4" /> Finish Workout
+            Finish Workout
           </button>
         </div>
       </div>
 
       {/* Finish Summary Modal */}
       {showSummary && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center">
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 sm:items-center">
           <div className="w-full max-w-md rounded-card border border-borderSubtle bg-surface p-5">
             <h2 className="text-xl font-bold text-textPrimary">Workout Summary</h2>
-            <p className="mt-1 text-sm text-textSecondary">{session.name}</p>
+            <p className="mt-0.5 text-sm text-textSecondary">{session.name}</p>
 
             <div className="mt-4 grid grid-cols-2 gap-3">
               <div className="rounded-xl bg-elevated p-3">

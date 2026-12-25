@@ -12,6 +12,7 @@ interface PersistedTimer {
   exerciseName: string;
   completedSetLabel: string;
   nextSetLabel: string;
+  previousLabel: string;
 }
 
 const initial: PersistedTimer = (() => {
@@ -28,7 +29,7 @@ const initial: PersistedTimer = (() => {
           remainingWhenPausedMs: 0,
         };
       }
-      return parsed;
+      return { ...parsed, previousLabel: parsed.previousLabel || '' };
     }
   } catch {
     // ignore storage errors
@@ -43,6 +44,7 @@ const initial: PersistedTimer = (() => {
     exerciseName: '',
     completedSetLabel: '',
     nextSetLabel: '',
+    previousLabel: '',
   };
 })();
 
@@ -60,6 +62,7 @@ interface TimerStore extends PersistedTimer {
     exerciseName?: string;
     completedSetLabel?: string;
     nextSetLabel?: string;
+    previousLabel?: string;
     expand?: boolean;
   }) => void;
   pause: () => void;
@@ -74,7 +77,14 @@ interface TimerStore extends PersistedTimer {
 export const useTimerStore = create<TimerStore>((set, get) => ({
   ...initial,
 
-  start: ({ seconds, exerciseName = '', completedSetLabel = '', nextSetLabel = '', expand = false }) => {
+  start: ({
+    seconds,
+    exerciseName = '',
+    completedSetLabel = '',
+    nextSetLabel = '',
+    previousLabel = '',
+    expand = false,
+  }) => {
     const safeSec = Math.max(5, Math.round(seconds));
     const next: PersistedTimer = {
       isRunning: true,
@@ -86,6 +96,7 @@ export const useTimerStore = create<TimerStore>((set, get) => ({
       exerciseName,
       completedSetLabel,
       nextSetLabel,
+      previousLabel,
     };
     persist(next);
     set(next);
@@ -96,15 +107,11 @@ export const useTimerStore = create<TimerStore>((set, get) => ({
     if (!s.isRunning || s.isPaused) return;
     const rem = Math.max(0, (s.endsAtMs ?? Date.now()) - Date.now());
     const next: PersistedTimer = {
+      ...s,
       isRunning: true,
       isPaused: true,
-      isExpanded: s.isExpanded,
-      totalSeconds: s.totalSeconds,
       endsAtMs: null,
       remainingWhenPausedMs: rem,
-      exerciseName: s.exerciseName,
-      completedSetLabel: s.completedSetLabel,
-      nextSetLabel: s.nextSetLabel,
     };
     persist(next);
     set(next);
@@ -114,15 +121,10 @@ export const useTimerStore = create<TimerStore>((set, get) => ({
     const s = get();
     if (!s.isRunning || !s.isPaused) return;
     const next: PersistedTimer = {
+      ...s,
       isRunning: true,
       isPaused: false,
-      isExpanded: s.isExpanded,
-      totalSeconds: s.totalSeconds,
       endsAtMs: Date.now() + s.remainingWhenPausedMs,
-      remainingWhenPausedMs: s.remainingWhenPausedMs,
-      exerciseName: s.exerciseName,
-      completedSetLabel: s.completedSetLabel,
-      nextSetLabel: s.nextSetLabel,
     };
     persist(next);
     set(next);
@@ -131,15 +133,11 @@ export const useTimerStore = create<TimerStore>((set, get) => ({
   reset: () => {
     const s = get();
     const next: PersistedTimer = {
+      ...s,
       isRunning: true,
       isPaused: false,
-      isExpanded: s.isExpanded,
-      totalSeconds: s.totalSeconds,
       endsAtMs: Date.now() + s.totalSeconds * 1000,
       remainingWhenPausedMs: s.totalSeconds * 1000,
-      exerciseName: s.exerciseName,
-      completedSetLabel: s.completedSetLabel,
-      nextSetLabel: s.nextSetLabel,
     };
     persist(next);
     set(next);
