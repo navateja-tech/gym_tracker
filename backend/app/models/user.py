@@ -42,7 +42,7 @@ class UserPreferences(Base):
     default_max_reps: Mapped[int] = mapped_column(Integer, nullable=False, default=12)
     default_weight_increment_kg: Mapped[float] = mapped_column(Numeric(6, 2), nullable=False, default=2.5)
     auto_start_timer: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
-    auto_expand_timer: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    auto_expand_timer: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     timer_sound: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     timer_vibration: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     show_previous_values: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)

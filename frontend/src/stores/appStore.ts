@@ -18,7 +18,7 @@ export const DEFAULT_PREFERENCES: UserPreferences = {
   default_max_reps: 12,
   default_weight_increment_kg: 2.5,
   auto_start_timer: true,
-  auto_expand_timer: false,
+  auto_expand_timer: true,
   timer_sound: true,
   timer_vibration: true,
   show_previous_values: true,

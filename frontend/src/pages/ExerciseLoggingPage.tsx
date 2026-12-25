@@ -126,7 +126,7 @@ export function ExerciseLoggingPage() {
         exerciseName: exercise.exercise_name_snapshot,
         completedSetLabel: `Set ${st.set_number} done`,
         nextSetLabel: nextPending ? `Up next: Set ${nextPending.set_number}` : 'All sets done',
-        expand: Boolean(user?.preferences?.auto_expand_timer),
+        expand: true,
       });
     }
   };

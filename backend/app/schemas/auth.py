@@ -45,7 +45,7 @@ class UserPreferencesOut(BaseModel):
     default_max_reps: int = 12
     default_weight_increment_kg: float = 2.5
     auto_start_timer: bool = True
-    auto_expand_timer: bool = False
+    auto_expand_timer: bool = True
     timer_sound: bool = True
     timer_vibration: bool = True
     show_previous_values: bool = True
