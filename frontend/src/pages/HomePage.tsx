@@ -1,15 +1,38 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarDays, ChevronRight, Moon, Plus, Settings, Timer } from 'lucide-react';
+import {
+  CalendarDays,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Moon,
+  Plus,
+  Settings,
+  Timer,
+} from 'lucide-react';
 import { useAppStore } from '../stores/appStore';
 import { useTimerStore } from '../stores/timerStore';
 import { apiRequest } from '../services/api';
 import { db, scopedKey } from '../services/db';
 import { enqueueSyncOperation, runSyncCycle } from '../services/sync';
 import { RoutineDay, WorkoutExercise, WorkoutSession } from '../types';
-import { formatDateShort, getWeekdayIndex, todayIso } from '../utils/format';
+import { formatDateShort, todayIso } from '../utils/format';
 
 const SINGLE_LETTER_DAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const REST_DONE_PREFIX = 'gym_tracker_rest_done_dates_v1:';
+
+function toIsoDate(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function getMondayOfWeek(base: Date, weekOffset: number): Date {
+  const diffToMon = (base.getDay() + 6) % 7;
+  const mon = new Date(base.getFullYear(), base.getMonth(), base.getDate() - diffToMon + weekOffset * 7);
+  return mon;
+}
 
 export function HomePage() {
   const navigate = useNavigate();
@@ -24,48 +47,111 @@ export function HomePage() {
   } = useAppStore();
   const timer = useTimerStore();
 
-  const todayWeekday = getWeekdayIndex();
-  const [selectedWeekday, setSelectedWeekday] = useState(todayWeekday);
+  const todayIsoStr = todayIso();
+  const [selectedIso, setSelectedIso] = useState(todayIsoStr);
   const [starting, setStarting] = useState(false);
+
+  // Persist user-marked rest days locally (counts as Done day on calendar)
+  const restStorageKey = `${REST_DONE_PREFIX}${user?.id || 'local'}`;
+  const [markedRestDates, setMarkedRestDates] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(restStorageKey);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(restStorageKey);
+      setMarkedRestDates(raw ? (JSON.parse(raw) as string[]) : []);
+    } catch {
+      setMarkedRestDates([]);
+    }
+  }, [restStorageKey]);
+
+  const toggleRestDone = (iso: string) => {
+    setMarkedRestDates((prev) => {
+      const next = prev.includes(iso) ? prev.filter((d) => d !== iso) : [...prev, iso];
+      try {
+        localStorage.setItem(restStorageKey, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const activeRoutine = useMemo(
     () => routines.find((r) => r.is_active && !r.is_archived) || routines.find((r) => !r.is_archived) || null,
     [routines]
   );
 
-  const weekDates = useMemo(() => {
+  // Slidable calendar: 6 past weeks + current week + 1 next week (8 weeks total)
+  const CURRENT_WEEK_INDEX = 6;
+  const weeks = useMemo(() => {
     const now = new Date();
-    const diffToMon = (now.getDay() + 6) % 7;
-    const mon = new Date(now);
-    mon.setDate(now.getDate() - diffToMon);
-    return Array.from({ length: 7 }, (_, i) => {
-      const d = new Date(mon);
-      d.setDate(mon.getDate() + i);
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      return { weekday: i, iso: `${y}-${m}-${day}`, dayNum: d.getDate() };
+    return Array.from({ length: 8 }, (_, i) => {
+      const offset = i - CURRENT_WEEK_INDEX;
+      const mon = getMondayOfWeek(now, offset);
+      const days = Array.from({ length: 7 }, (_, dIdx) => {
+        const d = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + dIdx);
+        return {
+          weekday: dIdx,
+          iso: toIsoDate(d),
+          dayNum: d.getDate(),
+          dateObj: d,
+        };
+      });
+      const label = days[3].dateObj.toLocaleDateString(undefined, {
+        month: 'short',
+        year: 'numeric',
+      });
+      return { index: i, label, days };
     });
   }, []);
 
-  const currentMonthYear = useMemo(
-    () => new Date().toLocaleDateString(undefined, { month: 'short', year: 'numeric' }),
-    []
-  );
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [visibleWeekIndex, setVisibleWeekIndex] = useState(CURRENT_WEEK_INDEX);
 
-  const todayDateStr = useMemo(
-    () => new Date().toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
-    []
-  );
+  useEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    el.scrollLeft = CURRENT_WEEK_INDEX * el.clientWidth;
+  }, []);
 
-  const completedDates = useMemo(
+  const handleScrollWeek = () => {
+    const el = scrollerRef.current;
+    if (!el || el.clientWidth === 0) return;
+    const idx = Math.round(el.scrollLeft / el.clientWidth);
+    if (idx !== visibleWeekIndex && idx >= 0 && idx < weeks.length) {
+      setVisibleWeekIndex(idx);
+    }
+  };
+
+  const scrollToWeek = (targetIdx: number) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const clamped = Math.max(0, Math.min(weeks.length - 1, targetIdx));
+    el.scrollTo({ left: clamped * el.clientWidth, behavior: 'smooth' });
+    setVisibleWeekIndex(clamped);
+  };
+
+  const selectedDateLabel = useMemo(() => {
+    const d = new Date(`${selectedIso}T00:00:00`);
+    return d.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+  }, [selectedIso]);
+
+  const completedWorkoutDates = useMemo(
     () => new Set(sessions.filter((s) => s.status === 'completed').map((s) => s.workout_date)),
     [sessions]
   );
 
-  const todayIsoStr = todayIso();
-  const selectedIso = weekDates[selectedWeekday]?.iso || todayIsoStr;
-  const selectedIsDone = completedDates.has(selectedIso);
+  const restDateSet = useMemo(() => new Set(markedRestDates), [markedRestDates]);
+  const selectedIsWorkoutDone = completedWorkoutDates.has(selectedIso);
+  const selectedIsMarkedRest = restDateSet.has(selectedIso);
+  const selectedIsDone = selectedIsWorkoutDone || selectedIsMarkedRest;
 
   const previousByExerciseId = useMemo(() => {
     const map = new Map<string, WorkoutExercise>();
@@ -95,23 +181,18 @@ export function HomePage() {
     return map;
   }, [sessions]);
 
-  // Unique split cards matching Stitch reference (deduplicates repeated paired days like Mon/Fri)
   const splitCards = useMemo(() => {
-    if (!activeRoutine) return { workouts: [] as RoutineDay[], restDay: null as RoutineDay | null };
+    if (!activeRoutine) return { workouts: [] as RoutineDay[] };
     const seen = new Set<string>();
     const workouts: RoutineDay[] = [];
-    let restDay: RoutineDay | null = null;
     for (const day of activeRoutine.days) {
-      if (day.is_rest_day) {
-        if (!restDay) restDay = day;
-        continue;
-      }
+      if (day.is_rest_day) continue;
       const key = day.name.trim().toLowerCase();
       if (seen.has(key)) continue;
       seen.add(key);
       workouts.push(day);
     }
-    return { workouts, restDay };
+    return { workouts };
   }, [activeRoutine]);
 
   const startWorkout = async (day: RoutineDay | null, customName?: string) => {
@@ -172,7 +253,7 @@ export function HomePage() {
         routine_day_id: day?.id || null,
         name: customName || day?.name || 'Custom Workout',
         status: 'in_progress',
-        workout_date: todayIso(),
+        workout_date: selectedIso,
         started_at: nowIso,
         total_paused_seconds: 0,
         notes: '',
@@ -237,7 +318,7 @@ export function HomePage() {
             type="button"
             onClick={() => navigate('/routine')}
             aria-label="Edit routines"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textSecondary transition hover:bg-elevated hover:text-textPrimary"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textSecondary transition-transform active:scale-95"
           >
             <CalendarDays className="h-[18px] w-[18px]" />
           </button>
@@ -245,7 +326,7 @@ export function HomePage() {
             type="button"
             onClick={() => navigate('/settings')}
             aria-label="Open settings"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textSecondary transition hover:bg-elevated hover:text-textPrimary"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textSecondary transition-transform active:scale-95"
           >
             <Settings className="h-[18px] w-[18px]" />
           </button>
@@ -254,72 +335,95 @@ export function HomePage() {
         <button
           type="button"
           onClick={handleOpenTimer}
-          className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-borderSubtle bg-surface px-4 text-sm font-semibold text-textPrimary transition hover:bg-elevated"
+          className="inline-flex min-h-[40px] items-center gap-2 rounded-full border border-borderSubtle bg-surface px-4 text-sm font-semibold text-textPrimary transition-transform active:scale-95"
         >
           <Timer className="h-4 w-4 text-accent" />
           <span>Timer</span>
         </button>
       </div>
 
-      {/* Weekly Calendar Card */}
+      {/* Slidable Weekly Calendar Card */}
       <div className="mt-4 rounded-2xl border border-borderSubtle bg-surface p-4">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-medium text-textSecondary">{currentMonthYear}</span>
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => scrollToWeek(visibleWeekIndex - 1)}
+              disabled={visibleWeekIndex === 0}
+              aria-label="Previous week"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-textSecondary disabled:opacity-30"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="font-semibold text-textPrimary">
+              {weeks[visibleWeekIndex]?.label}
+            </span>
+            <button
+              type="button"
+              onClick={() => scrollToWeek(visibleWeekIndex + 1)}
+              disabled={visibleWeekIndex === weeks.length - 1}
+              aria-label="Next week"
+              className="flex h-7 w-7 items-center justify-center rounded-lg text-textSecondary disabled:opacity-30"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+
           <div className="flex items-center gap-3 text-[11px] text-textSecondary">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-accent" /> Done
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-danger" /> Not done
+              <span className="h-2 w-2 rounded-full bg-danger" /> Missed
             </span>
           </div>
         </div>
 
-        <div className="mt-3.5 grid grid-cols-7 gap-1">
-          {weekDates.map((w) => {
-            const isSelected = w.weekday === selectedWeekday;
-            const isPastOrToday = w.iso <= todayIsoStr;
-            const isDone = completedDates.has(w.iso);
-            const dayObj = activeRoutine?.days.find((d) => d.weekday === w.weekday);
-            const isRest = dayObj?.is_rest_day;
-            const showDot = isDone || (!isRest && w.iso <= todayIsoStr) || (w.iso === selectedIso && !isRest);
-            return (
-              <button
-                key={w.iso}
-                type="button"
-                onClick={() => setSelectedWeekday(w.weekday)}
-                className={`flex min-h-[64px] flex-col items-center justify-center gap-1.5 rounded-xl border transition ${
-                  isSelected
-                    ? 'border-accent bg-accent/10'
-                    : 'border-transparent hover:bg-elevated/50'
-                }`}
-              >
-                <span
-                  className={`text-[11px] font-semibold ${
-                    isSelected ? 'text-accent' : 'text-textSecondary'
-                  }`}
-                >
-                  {SINGLE_LETTER_DAYS[w.weekday]}
-                </span>
-                <span
-                  className={`tabular-nums text-[15px] font-bold ${
-                    isPastOrToday || isSelected ? 'text-textPrimary' : 'text-textSecondary'
-                  }`}
-                >
-                  {w.dayNum}
-                </span>
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    !showDot
-                      ? 'bg-transparent'
-                      : isDone
-                      ? 'bg-accent'
-                      : 'bg-danger'
-                  }`}
-                />
-              </button>
-            );
-          })}
+        <div
+          ref={scrollerRef}
+          onScroll={handleScrollWeek}
+          className="mt-3 flex snap-x snap-mandatory overflow-x-auto scroll-smooth"
+          style={{ scrollbarWidth: 'none' }}
+        >
+          {weeks.map((week) => (
+            <div key={week.index} className="grid w-full shrink-0 snap-center grid-cols-7 gap-1">
+              {week.days.map((w) => {
+                const isSelected = w.iso === selectedIso;
+                const isDone = completedWorkoutDates.has(w.iso) || restDateSet.has(w.iso);
+                const isPastOrToday = w.iso <= todayIsoStr;
+                return (
+                  <button
+                    key={w.iso}
+                    type="button"
+                    onClick={() => setSelectedIso(w.iso)}
+                    className={`flex min-h-[64px] flex-col items-center justify-center gap-1.5 rounded-xl border transition-colors ${
+                      isSelected ? 'border-accent bg-accent/10' : 'border-transparent'
+                    }`}
+                  >
+                    <span
+                      className={`text-[11px] font-semibold ${
+                        isSelected ? 'text-accent' : 'text-textSecondary'
+                      }`}
+                    >
+                      {SINGLE_LETTER_DAYS[w.weekday]}
+                    </span>
+                    <span
+                      className={`tabular-nums text-[15px] font-bold ${
+                        isPastOrToday || isSelected ? 'text-textPrimary' : 'text-textSecondary'
+                      }`}
+                    >
+                      {w.dayNum}
+                    </span>
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        isDone ? 'bg-accent' : isPastOrToday ? 'bg-danger' : 'bg-transparent'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </div>
       </div>
 
@@ -328,7 +432,7 @@ export function HomePage() {
         <button
           type="button"
           onClick={() => navigate(`/workout/${activeSession.id}`)}
-          className="mt-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-electric/50 bg-electric/10 px-4 py-3 text-left transition hover:bg-electric/15"
+          className="mt-4 flex w-full items-center justify-between gap-3 rounded-2xl border border-electric/50 bg-electric/10 px-4 py-3 text-left transition-transform active:scale-[0.99]"
         >
           <div className="flex min-w-0 items-center gap-3">
             <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-electric" />
@@ -354,7 +458,7 @@ export function HomePage() {
       <div className="mt-5 flex items-center justify-between gap-2">
         <div className="flex items-baseline gap-2.5">
           <h1 className="text-[22px] font-bold tracking-tight text-textPrimary">Choose Split</h1>
-          <span className="text-xs text-textSecondary">{todayDateStr}</span>
+          <span className="text-xs text-textSecondary">{selectedDateLabel}</span>
         </div>
         <span
           className={`inline-flex items-center gap-1.5 rounded-full border border-borderSubtle bg-surface px-3 py-1 text-[11px] font-semibold ${
@@ -362,7 +466,7 @@ export function HomePage() {
           }`}
         >
           <span className={`h-2 w-2 rounded-full ${selectedIsDone ? 'bg-accent' : 'bg-danger'}`} />
-          {selectedIsDone ? 'Done' : 'Not Done'}
+          {selectedIsWorkoutDone ? 'Done' : selectedIsMarkedRest ? 'Rest · Done' : 'Not Done'}
         </span>
       </div>
 
@@ -392,7 +496,7 @@ export function HomePage() {
                   type="button"
                   disabled={starting}
                   onClick={() => startWorkout(day)}
-                  className="flex min-h-[78px] w-full items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surface px-5 py-4 text-left transition hover:bg-elevated active:scale-[0.99] disabled:opacity-60"
+                  className="flex min-h-[76px] w-full items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surface px-5 py-4 text-left transition-transform active:scale-[0.99] disabled:opacity-60"
                 >
                   <div className="min-w-0">
                     <p className="truncate text-[17px] font-bold text-textPrimary">{day.name}</p>
@@ -406,22 +510,45 @@ export function HomePage() {
               );
             })}
 
-            {splitCards.restDay && (
-              <div className="flex min-h-[74px] w-full items-center justify-between gap-3 rounded-2xl border border-borderSubtle bg-surface/70 px-5 py-4">
-                <div>
-                  <p className="text-[16px] font-semibold text-textSecondary">Rest Day</p>
-                  <p className="mt-0.5 text-[13px] text-textSecondary/70">Active recovery &amp; mobility</p>
-                </div>
-                <Moon className="h-5 w-5 shrink-0 text-textSecondary/70" />
+            {/* Rest Day Toggle Card (marks selected date as Done) */}
+            <button
+              type="button"
+              onClick={() => toggleRestDone(selectedIso)}
+              className={`flex min-h-[74px] w-full items-center justify-between gap-3 rounded-2xl border px-5 py-4 text-left transition-colors active:scale-[0.99] ${
+                selectedIsMarkedRest
+                  ? 'border-accent/50 bg-accent/10'
+                  : 'border-borderSubtle bg-surface/70'
+              }`}
+            >
+              <div>
+                <p
+                  className={`text-[16px] font-semibold ${
+                    selectedIsMarkedRest ? 'text-accent' : 'text-textPrimary'
+                  }`}
+                >
+                  {selectedIsMarkedRest ? 'Rest Day Logged' : 'Mark as Rest Day'}
+                </p>
+                <p className="mt-0.5 text-[13px] text-textSecondary">
+                  {selectedIsMarkedRest
+                    ? `${selectedDateLabel} counts as workout done`
+                    : 'Tap to count this day as recovery / done'}
+                </p>
               </div>
-            )}
+              {selectedIsMarkedRest ? (
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent text-bg">
+                  <Check className="h-4 w-4" strokeWidth={3} />
+                </span>
+              ) : (
+                <Moon className="h-5 w-5 shrink-0 text-textSecondary" />
+              )}
+            </button>
           </>
         )}
 
         <button
           type="button"
           onClick={() => navigate('/routine')}
-          className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl border border-borderSubtle bg-surface text-[15px] font-semibold text-textPrimary transition hover:bg-elevated"
+          className="flex min-h-[54px] w-full items-center justify-center gap-2 rounded-2xl border border-borderSubtle bg-surface text-[15px] font-semibold text-textPrimary transition-transform active:scale-[0.99]"
         >
           <Plus className="h-4 w-4 text-textPrimary" />
           <span>Create Routine / Split</span>

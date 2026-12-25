@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Check, Plus, Timer, TrendingUp } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Plus, Timer, Trash2, TrendingUp } from 'lucide-react';
 import { useAppStore } from '../stores/appStore';
 import { useTimerStore } from '../stores/timerStore';
 import { db, scopedKey } from '../services/db';
@@ -32,15 +32,21 @@ export function ExerciseLoggingPage() {
 
   const previousInfo = useMemo<{ date: string; we: WorkoutExercise } | null>(() => {
     if (!exercise) return null;
+    const todayMs = new Date(`${session?.workout_date || new Date().toISOString().slice(0, 10)}T00:00:00`).getTime();
+    let fallback: { date: string; we: WorkoutExercise } | null = null;
     for (const s of sessions) {
       if (s.status !== 'completed' || s.id === session?.id) continue;
       const match = s.exercises.find(
         (we) => we.exercise_id === exercise.exercise_id && we.sets.some((st) => st.is_completed)
       );
-      if (match) return { date: s.workout_date, we: match };
+      if (!match) continue;
+      if (!fallback) fallback = { date: s.workout_date, we: match };
+      const diffDays = (todayMs - new Date(`${s.workout_date}T00:00:00`).getTime()) / 86400000;
+      // Prefer a matching session from roughly the previous week when available
+      if (diffDays >= 4) return { date: s.workout_date, we: match };
     }
-    return null;
-  }, [sessions, exercise?.exercise_id, session?.id]);
+    return fallback;
+  }, [sessions, exercise?.exercise_id, session?.id, session?.workout_date]);
 
   // Debounced IndexedDB + background sync so rapid +/- taps & typing stay 60fps instant
   const pendingSessionRef = useRef<WorkoutSession | null>(null);
@@ -191,6 +197,53 @@ export function ExerciseLoggingPage() {
     updateExercise((ex) => ({ ...ex, sets: [...ex.sets, newSet] }), true);
   };
 
+  const removeSet = (setId: string) => {
+    if (exercise.sets.length <= 1) return;
+    updateExercise(
+      (ex) => ({
+        ...ex,
+        sets: ex.sets
+          .filter((s) => s.id !== setId)
+          .map((s, idx) => ({ ...s, set_number: idx + 1 })),
+      }),
+      true
+    );
+  };
+
+  const fillSetFromPrev = (setId: string, prevSet: WorkoutSet) => {
+    updateSet(
+      setId,
+      {
+        weight_kg: prevSet.weight_kg,
+        reps: prevSet.reps,
+        duration_seconds: prevSet.duration_seconds,
+        distance_meters: prevSet.distance_meters,
+      },
+      true
+    );
+  };
+
+  const fillAllFromPrev = () => {
+    if (prevWorkingSets.length === 0) return;
+    updateExercise(
+      (ex) => ({
+        ...ex,
+        sets: ex.sets.map((st, idx) => {
+          const ps = prevWorkingSets[idx] || prevWorkingSets[prevWorkingSets.length - 1];
+          if (!ps || st.is_completed) return st;
+          return {
+            ...st,
+            weight_kg: ps.weight_kg,
+            reps: ps.reps,
+            duration_seconds: ps.duration_seconds,
+            distance_meters: ps.distance_meters,
+          };
+        }),
+      }),
+      true
+    );
+  };
+
   const handleOpenRestTimer = () => {
     if (timer.isRunning) {
       timer.setExpanded(true);
@@ -312,15 +365,37 @@ export function ExerciseLoggingPage() {
                   )}
                 </div>
 
-                <span className="tabular-nums text-[13px] text-textSecondary">
-                  {prevSet
-                    ? `Prev: ${
-                        prevSet.weight_kg !== null
+                <div className="flex items-center gap-2">
+                  {prevSet ? (
+                    <button
+                      type="button"
+                      onClick={() => fillSetFromPrev(st.id, prevSet)}
+                      title="Fill from previous session"
+                      className="inline-flex items-center gap-1 rounded-full border border-borderSubtle bg-bg px-2.5 py-1 tabular-nums text-[12px] text-textSecondary transition active:scale-95 active:border-accent active:text-accent"
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span>
+                        {prevSet.weight_kg !== null
                           ? `${displayWeight(prevSet.weight_kg, unit)} ${unit} × `
-                          : ''
-                      }${prevSet.reps ?? `${prevSet.duration_seconds ?? 0}s`}`
-                    : 'Prev: —'}
-                </span>
+                          : ''}
+                        {prevSet.reps ?? `${prevSet.duration_seconds ?? 0}s`}
+                      </span>
+                    </button>
+                  ) : (
+                    <span className="tabular-nums text-[13px] text-textSecondary">Prev: —</span>
+                  )}
+
+                  {exercise.sets.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => removeSet(st.id)}
+                      aria-label={`Remove set ${st.set_number}`}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg text-textSecondary/70 transition active:scale-90 active:bg-danger/10 active:text-danger"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Stepper Controls + Large Checkmark */}
@@ -478,6 +553,18 @@ export function ExerciseLoggingPage() {
           );
         })}
       </div>
+
+      {/* Fill All from Previous button */}
+      {prevWorkingSets.length > 0 && (
+        <button
+          type="button"
+          onClick={fillAllFromPrev}
+          className="mt-4 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-borderSubtle bg-surface text-xs font-semibold text-electric transition-transform active:scale-[0.98]"
+        >
+          <Copy className="h-3.5 w-3.5" />
+          <span>Fill All Sets from Previous ({previousInfo?.date})</span>
+        </button>
+      )}
 
       {/* Bottom Side-by-Side Action Buttons */}
       <div className="mt-5 grid grid-cols-2 gap-3">
