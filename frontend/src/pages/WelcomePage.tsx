@@ -92,12 +92,23 @@ export function WelcomePage() {
 
   return (
     <div className="relative min-h-[100dvh] overflow-hidden bg-bg">
-      {/* Aesthetic dark gym architectural background */}
+      {/* Aesthetic dark gym background (uses custom welcome-gym-bg.jpg if present, falls back to SVG) */}
       <img
-        src="/welcome-gym-bg.svg"
+        src="/welcome-gym-bg.jpg"
         alt=""
         aria-hidden="true"
+        onError={(e) => {
+          const img = e.currentTarget;
+          if (!img.dataset.fallback) {
+            img.dataset.fallback = '1';
+            img.src = '/welcome-gym-bg.svg';
+          }
+        }}
         className="pointer-events-none absolute inset-0 h-full w-full object-cover object-center select-none"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-b from-bg/25 via-bg/55 to-bg/95"
       />
 
       <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-lg flex-col justify-between px-5 safe-top safe-bottom-bar">
@@ -155,19 +166,16 @@ export function WelcomePage() {
                 </div>
 
                 {nextWorkout.day.exercises.length > 0 && (
-                  <div className="mt-3.5 max-h-48 divide-y divide-borderSubtle/70 overflow-y-auto border-t border-borderSubtle/80 pr-1">
-                    {nextWorkout.day.exercises.map((ex, idx) => (
-                      <div key={ex.id || idx} className="flex items-center justify-between gap-3 py-2">
-                        <span className="truncate text-[13px] font-medium text-textPrimary">
-                          {ex.exercise_name || 'Exercise'}
-                        </span>
-                        <span className="shrink-0 tabular-nums text-[11px] text-textSecondary">
-                          {ex.target_sets} × {ex.target_min_reps ?? 8}–{ex.target_max_reps ?? 12}
-                          {ex.is_warmup ? ' · W' : ''}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                  <p className="mt-2 truncate text-xs text-textSecondary/90">
+                    {nextWorkout.day.exercises
+                      .filter((ex) => !ex.is_warmup)
+                      .slice(0, 2)
+                      .map((ex) => ex.exercise_name || 'Exercise')
+                      .join(', ')}
+                    {nextWorkout.day.exercises.filter((ex) => !ex.is_warmup).length > 2
+                      ? ` + ${nextWorkout.day.exercises.filter((ex) => !ex.is_warmup).length - 2} more`
+                      : ''}
+                  </p>
                 )}
               </>
             )}
