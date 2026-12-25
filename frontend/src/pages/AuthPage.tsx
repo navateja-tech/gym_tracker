@@ -77,7 +77,7 @@ export function AuthPage() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] flex-col justify-center bg-bg px-5 py-10 safe-top safe-bottom">
+    <div className="flex min-h-[100dvh] flex-col justify-center bg-bg px-5 pb-10 safe-top-lg safe-bottom">
       <div className="mx-auto w-full max-w-sm">
         <div className="mb-8 flex flex-col items-center text-center">
           <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-borderSubtle bg-surface text-accent">

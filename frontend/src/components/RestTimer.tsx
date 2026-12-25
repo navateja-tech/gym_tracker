@@ -64,7 +64,7 @@ export function RestTimer() {
         <button
           type="button"
           onClick={() => timer.setExpanded(true)}
-          className="fixed left-1/2 top-2 z-40 flex min-h-[44px] w-[calc(100%-24px)] max-w-md -translate-x-1/2 items-center justify-between rounded-full border border-accent/40 bg-elevated/95 px-4 shadow-lg backdrop-blur-md safe-top"
+          className="fixed left-1/2 z-40 flex min-h-[44px] w-[calc(100%-24px)] max-w-md -translate-x-1/2 items-center justify-between rounded-full border border-accent/40 bg-elevated/95 px-4 shadow-lg backdrop-blur-md safe-top-offset"
         >
           <div className="flex items-center gap-2.5">
             <Timer className="h-4 w-4 text-accent" />
@@ -86,7 +86,7 @@ export function RestTimer() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 24 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 z-50 flex flex-col bg-bg px-5 pb-8 pt-6 safe-top safe-bottom"
+            className="fixed inset-0 z-50 flex flex-col bg-bg px-5 pb-8 safe-top safe-bottom-bar"
           >
             <div className="flex items-center justify-between">
               <div>

@@ -85,7 +85,7 @@ export function HistoryPage() {
   };
 
   return (
-    <div className="mx-auto max-w-lg px-4 pb-28 pt-4 safe-top">
+    <div className="mx-auto max-w-lg px-4 pb-28 safe-top">
       <h1 className="text-2xl font-bold text-textPrimary">History</h1>
 
       <div className="relative mt-4">

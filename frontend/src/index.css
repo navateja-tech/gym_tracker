@@ -49,10 +49,22 @@ input[type='number'] {
 }
 
 .safe-top {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 1rem);
+}
+.safe-top-lg {
+  padding-top: calc(env(safe-area-inset-top, 0px) + 3.5rem);
+}
+.safe-top-only {
   padding-top: env(safe-area-inset-top, 0px);
+}
+.safe-top-offset {
+  top: calc(env(safe-area-inset-top, 0px) + 0.5rem);
 }
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.safe-bottom-bar {
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 1rem);
 }
 .tabular-nums {
   font-variant-numeric: tabular-nums;

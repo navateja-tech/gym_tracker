@@ -142,7 +142,7 @@ export function SettingsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-lg px-4 pb-28 pt-4 safe-top">
+    <div className="mx-auto max-w-lg px-4 pb-28 safe-top">
       <div className="flex items-center gap-3">
         <button
           type="button"

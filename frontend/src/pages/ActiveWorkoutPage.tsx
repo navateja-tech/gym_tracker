@@ -195,7 +195,7 @@ export function ActiveWorkoutPage() {
   };
 
   return (
-    <div className="mx-auto min-h-[100dvh] max-w-lg bg-bg px-4 pb-28 pt-14 safe-top safe-bottom">
+    <div className="mx-auto min-h-[100dvh] max-w-lg bg-bg px-4 pb-28 safe-top-lg safe-bottom">
       {/* Top Bar */}
       <div className="flex items-center justify-between gap-2">
         <button
@@ -304,7 +304,7 @@ export function ActiveWorkoutPage() {
       </div>
 
       {/* Fixed Finish Bar */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-borderSubtle bg-surface/95 p-4 backdrop-blur-md safe-bottom">
+      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-borderSubtle bg-surface/95 px-4 pt-4 backdrop-blur-md safe-bottom-bar">
         <div className="mx-auto flex max-w-lg gap-3">
           <button
             type="button"

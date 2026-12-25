@@ -200,7 +200,7 @@ export function HomePage() {
   });
 
   return (
-    <div className="mx-auto max-w-lg px-4 pb-28 pt-4 safe-top">
+    <div className="mx-auto max-w-lg px-4 pb-28 safe-top">
       {/* Header */}
       <div className="flex items-start justify-between gap-3">
         <div>

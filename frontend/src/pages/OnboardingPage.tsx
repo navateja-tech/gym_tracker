@@ -45,7 +45,7 @@ export function OnboardingPage() {
   };
 
   return (
-    <div className="flex min-h-[100dvh] flex-col justify-center bg-bg px-5 py-10 safe-top safe-bottom">
+    <div className="flex min-h-[100dvh] flex-col justify-center bg-bg px-5 pb-10 safe-top-lg safe-bottom">
       <div className="mx-auto w-full max-w-md space-y-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-accent">Welcome</p>

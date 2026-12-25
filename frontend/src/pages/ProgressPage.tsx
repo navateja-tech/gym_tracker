@@ -122,7 +122,7 @@ export function ProgressPage() {
   }, [completed, selectedExerciseId, unit]);
 
   return (
-    <div className="mx-auto max-w-lg px-4 pb-28 pt-4 safe-top">
+    <div className="mx-auto max-w-lg px-4 pb-28 safe-top">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-textPrimary">Progress</h1>
       </div>

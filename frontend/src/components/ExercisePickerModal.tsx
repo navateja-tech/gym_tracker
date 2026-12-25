@@ -80,7 +80,7 @@ export function ExercisePickerModal({ open, onClose, onSelect, title = 'Add Exer
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-bg safe-top safe-bottom">
+    <div className="fixed inset-0 z-50 flex flex-col bg-bg safe-top-only safe-bottom">
       <div className="flex items-center justify-between border-b border-borderSubtle px-4 py-3">
         <h2 className="text-lg font-semibold text-textPrimary">{title}</h2>
         <div className="flex items-center gap-2">
