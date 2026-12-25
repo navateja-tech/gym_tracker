@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Dumbbell } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useAppStore } from '../stores/appStore';
 import { getWeekdayIndex, WEEKDAY_NAMES } from '../utils/format';
 
@@ -111,17 +111,9 @@ export function WelcomePage() {
         className="pointer-events-none absolute inset-0 bg-gradient-to-b from-bg/25 via-bg/55 to-bg/95"
       />
 
-      <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-lg flex-col justify-between px-5 safe-top safe-bottom-bar">
-        {/* Brand mark */}
-        <div className="flex items-center gap-3 pt-1">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-accent/25 bg-surface/80 text-accent backdrop-blur-md">
-            <Dumbbell className="h-5 w-5" />
-          </div>
-          <span className="text-[19px] font-bold tracking-tight text-textPrimary">Liftly</span>
-        </div>
-
+      <div className="relative z-10 mx-auto flex min-h-[100dvh] max-w-lg flex-col justify-end px-5 safe-top safe-bottom-bar">
         {/* Main welcome copy + today preview */}
-        <div className="mt-auto pb-8 pt-24">
+        <div className="pb-8 pt-16">
           <h1 className="text-[36px] font-bold leading-[1.12] tracking-tight text-textPrimary">
             Let&apos;s start your
             <br />
