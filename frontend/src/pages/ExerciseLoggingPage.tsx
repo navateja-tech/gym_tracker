@@ -1,25 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import {
-  ArrowLeft,
-  Check,
-  CheckCircle2,
-  Copy,
-  FileEdit,
-  Flame,
-  Maximize2,
-  MoreHorizontal,
-  Plus,
-  SkipForward,
-  Timer,
-  TrendingUp,
-} from 'lucide-react';
+import { ArrowLeft, Check, Plus, Timer, TrendingUp } from 'lucide-react';
 import { useAppStore } from '../stores/appStore';
 import { useTimerStore } from '../stores/timerStore';
 import { db, scopedKey } from '../services/db';
 import { enqueueSyncOperation, runSyncCycle } from '../services/sync';
-import { SetType, WorkoutExercise, WorkoutSession, WorkoutSet } from '../types';
-import { displayWeight, formatDateShort, formatDuration, fromKg, toKg } from '../utils/format';
+import { WorkoutExercise, WorkoutSession, WorkoutSet } from '../types';
+import { displayWeight, fromKg, toKg } from '../utils/format';
 import { getOverloadSuggestion } from '../utils/progression';
 
 export function ExerciseLoggingPage() {
@@ -42,10 +29,6 @@ export function ExerciseLoggingPage() {
     [session, workoutExerciseId]
   );
   const exercise = session && exIndex >= 0 ? session.exercises[exIndex] : null;
-  const nextExercise =
-    session && exIndex >= 0 && exIndex + 1 < session.exercises.length
-      ? session.exercises[exIndex + 1]
-      : null;
 
   const previousInfo = useMemo<{ date: string; we: WorkoutExercise } | null>(() => {
     if (!exercise) return null;
@@ -59,16 +42,11 @@ export function ExerciseLoggingPage() {
     return null;
   }, [sessions, exercise?.exercise_id, session?.id]);
 
-  const [timerDisplay, setTimerDisplay] = useState(0);
-  const [showNote, setShowNote] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-
+  const [, setTick] = useState(0);
   useEffect(() => {
-    const update = () => setTimerDisplay(timer.getRemainingSeconds());
-    update();
-    const id = window.setInterval(update, 500);
+    const id = window.setInterval(() => setTick((t) => t + 1), 1000);
     return () => window.clearInterval(id);
-  }, [timer.isRunning, timer.isPaused, timer.endsAtMs, timer.remainingWhenPausedMs]);
+  }, []);
 
   const persist = async (nextSession: WorkoutSession) => {
     if (!user) return;
@@ -127,6 +105,7 @@ export function ExerciseLoggingPage() {
 
   const prevWorkingSets = previousInfo?.we.sets.filter((s) => s.is_completed) || [];
   const lastTopSet = prevWorkingSets[0];
+  const restSeconds = exercise.rest_seconds || user?.preferences?.default_rest_seconds || 90;
 
   const toggleSetComplete = (st: WorkoutSet) => {
     const nextDone = !st.is_completed;
@@ -138,12 +117,10 @@ export function ExerciseLoggingPage() {
     if (nextDone && user?.preferences?.auto_start_timer !== false) {
       const nextPending = exercise.sets.find((s) => s.id !== st.id && !s.is_completed);
       timer.start({
-        seconds: exercise.rest_seconds || user?.preferences?.default_rest_seconds || 90,
+        seconds: restSeconds,
         exerciseName: exercise.exercise_name_snapshot,
         completedSetLabel: `Set ${st.set_number} of ${exercise.sets.length} done`,
-        nextSetLabel: nextPending
-          ? `Next: Set ${nextPending.set_number} of ${exercise.sets.length}`
-          : 'All sets complete',
+        nextSetLabel: nextPending ? `Next: Set ${nextPending.set_number}` : 'All sets complete',
         previousLabel:
           lastTopSet && lastTopSet.weight_kg !== null
             ? `Previous: ${displayWeight(lastTopSet.weight_kg, unit)} ${unit} × ${lastTopSet.reps ?? 0} reps`
@@ -153,12 +130,12 @@ export function ExerciseLoggingPage() {
     }
   };
 
-  const addSet = (type: SetType = 'working') => {
+  const addSet = () => {
     const last = exercise.sets[exercise.sets.length - 1];
     const newSet: WorkoutSet = {
       id: crypto.randomUUID(),
       set_number: exercise.sets.length + 1,
-      set_type: type,
+      set_type: 'working',
       weight_kg: last?.weight_kg ?? null,
       reps: last?.reps ?? null,
       duration_seconds: last?.duration_seconds ?? null,
@@ -168,212 +145,142 @@ export function ExerciseLoggingPage() {
     updateExercise((ex) => ({ ...ex, sets: [...ex.sets, newSet] }));
   };
 
-  const copyPreviousAll = () => {
-    if (prevWorkingSets.length === 0) return;
-    updateExercise((ex) => ({
-      ...ex,
-      sets: ex.sets.map((st, idx) => {
-        const ps = prevWorkingSets[idx];
-        if (!ps || st.is_completed) return st;
-        return {
-          ...st,
-          weight_kg: ps.weight_kg,
-          reps: ps.reps,
-          duration_seconds: ps.duration_seconds,
-          distance_meters: ps.distance_meters,
-        };
-      }),
-    }));
-  };
-
   const handleOpenRestTimer = () => {
     if (timer.isRunning) {
       timer.setExpanded(true);
     } else {
+      const nextPending = exercise.sets.find((s) => !s.is_completed);
       timer.start({
-        seconds: exercise.rest_seconds || user?.preferences?.default_rest_seconds || 90,
+        seconds: restSeconds,
         exerciseName: exercise.exercise_name_snapshot,
+        nextSetLabel: nextPending ? `Next: Set ${nextPending.set_number}` : '',
         expand: true,
       });
     }
   };
 
   const tracking = exercise.tracking_type_snapshot;
-  const showsWeight = ['weight_reps', 'weighted_bodyweight', 'assisted_reps', 'weight_duration', 'weight_distance'].includes(tracking);
-  const showsReps = ['weight_reps', 'bodyweight_reps', 'weighted_bodyweight', 'assisted_reps', 'reps_duration'].includes(tracking);
-  const showsDuration = ['duration', 'weight_duration', 'distance_duration', 'reps_duration'].includes(tracking);
+  const showsWeight = [
+    'weight_reps',
+    'weighted_bodyweight',
+    'assisted_reps',
+    'weight_duration',
+    'weight_distance',
+  ].includes(tracking);
+  const showsReps = [
+    'weight_reps',
+    'bodyweight_reps',
+    'weighted_bodyweight',
+    'assisted_reps',
+    'reps_duration',
+  ].includes(tracking);
+  const showsDuration = [
+    'duration',
+    'weight_duration',
+    'distance_duration',
+    'reps_duration',
+  ].includes(tracking);
   const showsDistance = ['distance_duration', 'weight_distance', 'distance'].includes(tracking);
   const overload = getOverloadSuggestion(exercise, previousInfo?.we || null);
   const firstPendingId = exercise.sets.find((s) => !s.is_completed)?.id;
+  const stepKg = exercise.weight_increment_kg || 2.5;
 
   return (
-    <div className="mx-auto min-h-[100dvh] max-w-lg bg-bg px-4 pb-28 safe-top">
+    <div className="mx-auto min-h-[100dvh] max-w-lg bg-bg px-4 pb-12 safe-top safe-bottom-bar">
       {/* Header */}
-      <div className="relative flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => navigate(`/workout/${session.id}`)}
           aria-label="Back to workout"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textPrimary transition hover:bg-elevated"
         >
           <ArrowLeft className="h-5 w-5" />
         </button>
-        <p className="text-sm font-medium text-textSecondary">
-          Exercise {exIndex + 1} of {session.exercises.length}
-        </p>
-        <button
-          type="button"
-          onClick={() => setMenuOpen((v) => !v)}
-          aria-label="Exercise options"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary"
-        >
-          <MoreHorizontal className="h-5 w-5" />
-        </button>
 
-        {menuOpen && (
-          <div className="absolute right-0 top-12 z-20 w-48 overflow-hidden rounded-xl border border-borderSubtle bg-elevated py-1 shadow-xl">
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                navigate(`/progress?exerciseId=${exercise.exercise_id}`);
-              }}
-              className="flex min-h-[42px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-textPrimary hover:bg-surface"
-            >
-              <TrendingUp className="h-4 w-4 text-accent" /> View Progress
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                updateExercise((ex) => ({ ...ex, is_skipped: true }));
-                navigate(`/workout/${session.id}`);
-              }}
-              className="flex min-h-[42px] w-full items-center gap-2.5 px-3.5 text-left text-sm text-textSecondary hover:bg-surface"
-            >
-              <SkipForward className="h-4 w-4" /> Skip Exercise
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Compact Rest Timer Bar */}
-      <button
-        type="button"
-        onClick={handleOpenRestTimer}
-        className="mt-4 flex min-h-[48px] w-full items-center justify-between rounded-2xl border border-accent/60 bg-surface px-4 transition hover:bg-elevated"
-      >
-        <div className="flex items-center gap-2.5">
-          <Timer className="h-4 w-4 text-accent" />
-          <span className="text-sm font-semibold text-textPrimary">Rest Timer</span>
-        </div>
-        <div className="flex items-center gap-2 text-accent">
-          <span className="tabular-nums text-[15px] font-bold">
-            {timer.isRunning
-              ? formatDuration(timerDisplay)
-              : formatDuration(exercise.rest_seconds || user?.preferences?.default_rest_seconds || 90)}
-          </span>
-          <Maximize2 className="h-4 w-4" />
-        </div>
-      </button>
-
-      {/* Title */}
-      <div className="mt-5">
-        <h1 className="text-[26px] font-bold leading-tight tracking-tight text-textPrimary">
+        <h1 className="truncate px-1 text-center text-[17px] font-bold text-textPrimary">
           {exercise.exercise_name_snapshot}
         </h1>
-        <p className="mt-1 text-sm capitalize text-textSecondary">
-          {exercise.primary_muscle_snapshot.replace(/_/g, ' ')} · {exercise.equipment_snapshot.replace(/_/g, ' ')}
-        </p>
-        <p className="mt-0.5 text-xs text-textSecondary">
-          {exercise.target_sets} sets × {exercise.target_min_reps ?? 8}–{exercise.target_max_reps ?? 12} reps
-          {exercise.weight_convention_snapshot === 'per_hand' ? ' · Weight per dumbbell' : ''}
-        </p>
+
+        <button
+          type="button"
+          onClick={handleOpenRestTimer}
+          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-borderSubtle bg-surface px-3.5 text-sm font-semibold text-textPrimary transition hover:bg-elevated"
+        >
+          <Timer className="h-4 w-4 text-accent" />
+          <span>Timer</span>
+        </button>
       </div>
 
-      {/* Last Workout Card */}
-      {previousInfo && prevWorkingSets.length > 0 && (
-        <div className="mt-4 rounded-card border border-borderSubtle bg-surface p-3.5">
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-semibold text-textPrimary">
-              Last workout · {formatDateShort(previousInfo.date)}
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate(`/progress?exerciseId=${exercise.exercise_id}`)}
-              className="text-xs font-semibold text-accent"
-            >
-              View History
-            </button>
-          </div>
-          <div className="mt-2 flex flex-wrap gap-3 text-sm tabular-nums text-textSecondary">
-            {prevWorkingSets.slice(0, 4).map((ps, i) => (
-              <span key={i}>
-                {ps.weight_kg !== null ? `${displayWeight(ps.weight_kg, unit)} ${unit} × ` : ''}
-                {ps.reps ?? `${ps.duration_seconds ?? 0}s`}
-              </span>
-            ))}
-          </div>
-          {overload.message && (
-            <div className="mt-2.5 flex items-center gap-1.5 border-t border-borderSubtle pt-2.5 text-xs text-textSecondary">
-              <TrendingUp className="h-3.5 w-3.5 shrink-0 text-accent" />
-              <span className={overload.status === 'ready_to_increase' ? 'text-accent font-medium' : ''}>
-                {overload.message}
-              </span>
-            </div>
-          )}
+      {/* Subtle Overload Target Pill */}
+      {overload.message && (
+        <div
+          className={`mt-4 inline-flex w-full items-center gap-2 rounded-full border px-4 py-2 text-xs font-medium ${
+            overload.status === 'ready_to_increase'
+              ? 'border-accent/40 bg-accent/10 text-accent'
+              : 'border-borderSubtle bg-surface text-textSecondary'
+          }`}
+        >
+          <TrendingUp className="h-3.5 w-3.5 shrink-0 text-accent" />
+          <span className="truncate">{overload.message}</span>
         </div>
       )}
 
-      {/* Clean SET Logging Table */}
-      <div className="mt-4 overflow-hidden rounded-card border border-borderSubtle bg-surface">
-        <div className="grid grid-cols-[24px_44px_1fr_1fr_44px] items-center gap-1.5 border-b border-borderSubtle px-2.5 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-textSecondary">
-          <span className="text-center">Set</span>
-          <span className="text-center">Prev</span>
-          <span className="text-center">
-            {showsWeight ? unit.toUpperCase() : showsDuration ? 'SEC' : 'M'}
-          </span>
-          <span className="text-center">{showsReps ? 'REPS' : showsDistance ? 'M' : '—'}</span>
-          <span className="text-center">Done</span>
-        </div>
-
-        <div className="divide-y divide-borderSubtle">
-          {exercise.sets.map((st, idx) => {
-            const prevSet = prevWorkingSets[idx];
-            const isNext = st.id === firstPendingId;
-            const displayW = st.weight_kg !== null ? fromKg(st.weight_kg, unit) : '';
-            const stepKg = exercise.weight_increment_kg || 2.5;
-            return (
-              <div
-                key={st.id}
-                className={`grid grid-cols-[24px_44px_1fr_1fr_44px] items-center gap-1.5 px-2.5 py-2.5 transition ${
-                  st.is_completed ? 'bg-accent/10' : ''
-                }`}
-              >
-                <span
-                  className={`text-center text-sm font-bold tabular-nums ${
-                    st.is_completed
-                      ? 'text-accent'
-                      : st.set_type === 'warmup'
-                      ? 'text-amber-400'
-                      : 'text-textPrimary'
-                  }`}
-                >
-                  {st.set_type === 'warmup' ? 'W' : st.set_type === 'drop' ? 'D' : st.set_type === 'failure' ? 'F' : st.set_number}
-                </span>
-
-                <span className="truncate text-center text-[11px] tabular-nums text-textSecondary">
-                  {prevSet
-                    ? `${prevSet.weight_kg !== null ? `${displayWeight(prevSet.weight_kg, unit)}×` : ''}${prevSet.reps ?? `${prevSet.duration_seconds ?? 0}s`}`
-                    : '—'}
-                </span>
-
-                {showsWeight ? (
-                  <div
-                    className={`flex h-11 items-center overflow-hidden rounded-xl border bg-elevated ${
-                      isNext ? 'border-accent' : 'border-borderSubtle'
+      {/* Spacious Set Cards */}
+      <div className="mt-5 space-y-3.5">
+        {exercise.sets.map((st, idx) => {
+          const prevSet = prevWorkingSets[idx];
+          const isActive = !st.is_completed && st.id === firstPendingId;
+          const displayW = st.weight_kg !== null ? fromKg(st.weight_kg, unit) : '';
+          return (
+            <div
+              key={st.id}
+              className={`rounded-2xl border p-4 transition ${
+                st.is_completed
+                  ? 'border-accent/50 bg-accent/5'
+                  : isActive
+                  ? 'border-electric bg-surface'
+                  : 'border-borderSubtle bg-surface'
+              }`}
+            >
+              {/* Card Top Row */}
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`text-[15px] font-bold ${
+                      st.is_completed
+                        ? 'text-accent'
+                        : isActive
+                        ? 'text-electric'
+                        : 'text-textSecondary'
                     }`}
                   >
+                    {st.set_type === 'warmup'
+                      ? `Warm-up ${st.set_number}`
+                      : `Set ${st.set_number}`}
+                  </span>
+                  {isActive && (
+                    <span className="rounded-full bg-electric/15 px-2.5 py-0.5 text-[11px] font-semibold text-electric">
+                      Active
+                    </span>
+                  )}
+                </div>
+
+                <span className="tabular-nums text-[13px] text-textSecondary">
+                  {prevSet
+                    ? `Prev: ${
+                        prevSet.weight_kg !== null
+                          ? `${displayWeight(prevSet.weight_kg, unit)} ${unit} × `
+                          : ''
+                      }${prevSet.reps ?? `${prevSet.duration_seconds ?? 0}s`}`
+                    : 'Prev: —'}
+                </span>
+              </div>
+
+              {/* Stepper Controls + Large Checkmark */}
+              <div className="mt-3.5 flex items-center gap-2">
+                {showsWeight ? (
+                  <div className="flex h-12 flex-1 items-center justify-between rounded-xl border border-borderSubtle bg-bg px-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -383,24 +290,27 @@ export function ExerciseLoggingPage() {
                         });
                       }}
                       aria-label="Decrease weight"
-                      className="flex h-full w-7 shrink-0 items-center justify-center text-sm font-bold text-textSecondary active:bg-surface active:text-textPrimary"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary active:bg-surface"
                     >
                       −
                     </button>
-                    <input
-                      type="number"
-                      step="0.5"
-                      inputMode="decimal"
-                      value={displayW ?? ''}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        updateSet(st.id, {
-                          weight_kg: raw === '' ? null : toKg(Number(raw), unit),
-                        });
-                      }}
-                      placeholder="0"
-                      className="h-full w-full min-w-0 bg-transparent text-center tabular-nums text-[15px] font-bold text-textPrimary outline-none"
-                    />
+                    <div className="flex min-w-0 items-baseline justify-center gap-0.5 px-1">
+                      <input
+                        type="number"
+                        step="0.5"
+                        inputMode="decimal"
+                        value={displayW ?? ''}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          updateSet(st.id, {
+                            weight_kg: raw === '' ? null : toKg(Number(raw), unit),
+                          });
+                        }}
+                        placeholder="0"
+                        className="w-11 bg-transparent text-center tabular-nums text-[15px] font-bold text-textPrimary outline-none"
+                      />
+                      <span className="text-xs font-medium text-textSecondary">{unit}</span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => {
@@ -410,49 +320,47 @@ export function ExerciseLoggingPage() {
                         });
                       }}
                       aria-label="Increase weight"
-                      className="flex h-full w-7 shrink-0 items-center justify-center text-sm font-bold text-textSecondary active:bg-surface active:text-textPrimary"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary active:bg-surface"
                     >
                       +
                     </button>
                   </div>
                 ) : showsDuration ? (
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    value={st.duration_seconds ?? ''}
-                    onChange={(e) =>
-                      updateSet(st.id, {
-                        duration_seconds: e.target.value === '' ? null : Number(e.target.value),
-                      })
-                    }
-                    placeholder="60"
-                    className={`h-11 w-full rounded-xl border bg-elevated text-center tabular-nums text-base font-bold text-textPrimary outline-none ${
-                      isNext ? 'border-accent' : 'border-borderSubtle'
-                    } focus:border-accent`}
-                  />
+                  <div className="flex h-12 flex-1 items-center justify-center rounded-xl border border-borderSubtle bg-bg px-2">
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={st.duration_seconds ?? ''}
+                      onChange={(e) =>
+                        updateSet(st.id, {
+                          duration_seconds: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      placeholder="60"
+                      className="w-16 bg-transparent text-center tabular-nums text-[15px] font-bold text-textPrimary outline-none"
+                    />
+                    <span className="text-xs text-textSecondary">sec</span>
+                  </div>
                 ) : (
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    value={st.distance_meters ?? ''}
-                    onChange={(e) =>
-                      updateSet(st.id, {
-                        distance_meters: e.target.value === '' ? null : Number(e.target.value),
-                      })
-                    }
-                    placeholder="0"
-                    className={`h-11 w-full rounded-xl border bg-elevated text-center tabular-nums text-base font-bold text-textPrimary outline-none ${
-                      isNext ? 'border-accent' : 'border-borderSubtle'
-                    } focus:border-accent`}
-                  />
+                  <div className="flex h-12 flex-1 items-center justify-center rounded-xl border border-borderSubtle bg-bg px-2">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      value={st.distance_meters ?? ''}
+                      onChange={(e) =>
+                        updateSet(st.id, {
+                          distance_meters: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      placeholder="0"
+                      className="w-16 bg-transparent text-center tabular-nums text-[15px] font-bold text-textPrimary outline-none"
+                    />
+                    <span className="text-xs text-textSecondary">m</span>
+                  </div>
                 )}
 
                 {showsReps ? (
-                  <div
-                    className={`flex h-11 items-center overflow-hidden rounded-xl border bg-elevated ${
-                      isNext ? 'border-accent' : 'border-borderSubtle'
-                    }`}
-                  >
+                  <div className="flex h-12 flex-1 items-center justify-between rounded-xl border border-borderSubtle bg-bg px-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -460,7 +368,7 @@ export function ExerciseLoggingPage() {
                         updateSet(st.id, { reps: Math.max(0, cur - 1) });
                       }}
                       aria-label="Decrease reps"
-                      className="flex h-full w-7 shrink-0 items-center justify-center text-sm font-bold text-textSecondary active:bg-surface active:text-textPrimary"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary active:bg-surface"
                     >
                       −
                     </button>
@@ -475,7 +383,7 @@ export function ExerciseLoggingPage() {
                         });
                       }}
                       placeholder="0"
-                      className="h-full w-full min-w-0 bg-transparent text-center tabular-nums text-[15px] font-bold text-textPrimary outline-none"
+                      className="w-10 bg-transparent text-center tabular-nums text-[15px] font-bold text-textPrimary outline-none"
                     />
                     <button
                       type="button"
@@ -484,109 +392,65 @@ export function ExerciseLoggingPage() {
                         updateSet(st.id, { reps: cur + 1 });
                       }}
                       aria-label="Increase reps"
-                      className="flex h-full w-7 shrink-0 items-center justify-center text-sm font-bold text-textSecondary active:bg-surface active:text-textPrimary"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-elevated text-base font-bold text-textPrimary active:bg-surface"
                     >
                       +
                     </button>
                   </div>
                 ) : showsDistance ? (
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    value={st.distance_meters ?? ''}
-                    onChange={(e) =>
-                      updateSet(st.id, {
-                        distance_meters: e.target.value === '' ? null : Number(e.target.value),
-                      })
-                    }
-                    placeholder="0"
-                    className="h-11 w-full rounded-xl border border-borderSubtle bg-elevated text-center tabular-nums text-base font-bold text-textPrimary outline-none focus:border-accent"
-                  />
-                ) : (
-                  <span className="text-center text-xs text-textSecondary">—</span>
-                )}
+                  <div className="flex h-12 flex-1 items-center justify-center rounded-xl border border-borderSubtle bg-bg px-2">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      value={st.distance_meters ?? ''}
+                      onChange={(e) =>
+                        updateSet(st.id, {
+                          distance_meters: e.target.value === '' ? null : Number(e.target.value),
+                        })
+                      }
+                      placeholder="0"
+                      className="w-16 bg-transparent text-center tabular-nums text-[15px] font-bold text-textPrimary outline-none"
+                    />
+                    <span className="text-xs text-textSecondary">m</span>
+                  </div>
+                ) : null}
 
                 <button
                   type="button"
                   onClick={() => toggleSetComplete(st)}
                   aria-label={st.is_completed ? 'Undo set' : 'Complete set'}
-                  className={`mx-auto flex h-11 w-11 items-center justify-center rounded-xl transition ${
+                  className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl transition ${
                     st.is_completed
                       ? 'bg-accent text-bg'
-                      : 'border border-borderSubtle bg-elevated text-textSecondary'
+                      : 'border border-borderSubtle bg-elevated text-textSecondary hover:text-textPrimary'
                   }`}
                 >
-                  <Check className="h-5 w-5" strokeWidth={2.5} />
+                  <Check className="h-5 w-5" strokeWidth={3} />
                 </button>
               </div>
-            );
-          })}
-        </div>
+            </div>
+          );
+        })}
       </div>
 
-      {/* 2x2 Quick Actions */}
-      <div className="mt-4 grid grid-cols-2 gap-2.5">
+      {/* Bottom Side-by-Side Action Buttons */}
+      <div className="mt-5 grid grid-cols-2 gap-3">
         <button
           type="button"
-          onClick={() => addSet('working')}
-          className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-borderSubtle bg-surface text-xs font-semibold text-textPrimary hover:bg-elevated"
+          onClick={addSet}
+          className="flex min-h-[52px] items-center justify-center gap-1.5 rounded-2xl border border-borderSubtle bg-surface text-[15px] font-bold text-textPrimary transition hover:bg-elevated"
         >
-          <Plus className="h-4 w-4 text-accent" /> Add Set
+          <Plus className="h-4 w-4" strokeWidth={2.5} />
+          <span>Add Set</span>
         </button>
-        <button
-          type="button"
-          onClick={() => addSet('warmup')}
-          className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-borderSubtle bg-surface text-xs font-semibold text-textPrimary hover:bg-elevated"
-        >
-          <Flame className="h-4 w-4 text-textSecondary" /> Add Warm-up
-        </button>
-        <button
-          type="button"
-          onClick={copyPreviousAll}
-          className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-borderSubtle bg-surface text-xs font-semibold text-textPrimary hover:bg-elevated"
-        >
-          <Copy className="h-4 w-4 text-textSecondary" /> Copy Previous
-        </button>
-        <button
-          type="button"
-          onClick={() => setShowNote((v) => !v)}
-          className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-xl border border-borderSubtle bg-surface text-xs font-semibold text-textPrimary hover:bg-elevated"
-        >
-          <FileEdit className="h-4 w-4 text-textSecondary" /> Add Note
-        </button>
-      </div>
 
-      {(showNote || exercise.notes) && (
-        <div className="mt-3">
-          <textarea
-            rows={2}
-            value={exercise.notes}
-            onChange={(e) => updateExercise((ex) => ({ ...ex, notes: e.target.value }))}
-            placeholder="Seat setting, cues, grip width…"
-            className="w-full rounded-xl border border-borderSubtle bg-surface px-3.5 py-2.5 text-sm text-textPrimary outline-none focus:border-accent"
-          />
-        </div>
-      )}
-
-      {/* Fixed Complete Exercise Button */}
-      <div className="fixed bottom-0 left-0 right-0 z-30 border-t border-borderSubtle bg-bg/95 px-4 pt-3 backdrop-blur-md safe-bottom-bar">
-        <div className="mx-auto max-w-lg">
-          <button
-            type="button"
-            onClick={() => {
-              updateExercise((ex) => ({ ...ex, is_completed: true }));
-              if (nextExercise) {
-                navigate(`/workout/${session.id}/exercise/${nextExercise.id}`);
-              } else {
-                navigate(`/workout/${session.id}`);
-              }
-            }}
-            className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl bg-accent text-[15px] font-bold text-bg transition hover:brightness-105"
-          >
-            <CheckCircle2 className="h-5 w-5" />
-            {nextExercise ? 'Complete Exercise' : 'Finish Last Exercise'}
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleOpenRestTimer}
+          className="flex min-h-[52px] items-center justify-center rounded-2xl bg-accent text-[15px] font-bold text-bg transition hover:brightness-105"
+        >
+          Start Rest ({restSeconds}s)
+        </button>
       </div>
     </div>
   );

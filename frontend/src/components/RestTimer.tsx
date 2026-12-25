@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Pause, Play, RotateCcw, X } from 'lucide-react';
+import { Pause, Play, X } from 'lucide-react';
 import { useTimerStore } from '../stores/timerStore';
 import { useAppStore } from '../stores/appStore';
 import { formatDuration } from '../utils/format';
+
+const PRESETS = [30, 60, 90, 120, 180];
 
 function playBeep() {
   try {
@@ -54,9 +56,11 @@ export function RestTimer() {
 
   const isComplete = timer.isRunning && !timer.isPaused && remaining === 0;
   const pct = timer.totalSeconds > 0 ? Math.min(1, Math.max(0, remaining / timer.totalSeconds)) : 0;
-  const radius = 112;
+  const radius = 118;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - pct);
+
+  const displayTime = `${String(Math.floor(remaining / 60)).padStart(2, '0')}:${String(remaining % 60).padStart(2, '0')}`;
 
   return (
     <AnimatePresence>
@@ -69,105 +73,125 @@ export function RestTimer() {
           className="fixed inset-0 z-50 flex flex-col bg-bg px-5 safe-top safe-bottom-bar"
         >
           {/* Minimal Top Bar */}
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => timer.setExpanded(false)}
-              aria-label="Minimize timer"
-              className="flex h-11 w-11 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary"
-            >
-              <ChevronDown className="h-5 w-5" />
-            </button>
-            <h2 className="text-[17px] font-bold text-textPrimary">Rest Timer</h2>
+          <div className="relative flex items-center justify-center py-1">
+            <h2 className="text-[12px] font-semibold uppercase tracking-[0.18em] text-textSecondary">
+              Rest Timer
+            </h2>
             <button
               type="button"
               onClick={() => timer.skip()}
               aria-label="Close timer"
-              className="flex h-11 w-11 items-center justify-center rounded-xl border border-borderSubtle bg-surface text-textPrimary"
+              className="absolute right-0 flex h-11 w-11 items-center justify-center rounded-full border border-borderSubtle bg-surface text-textPrimary transition hover:bg-elevated"
             >
               <X className="h-5 w-5" />
             </button>
           </div>
 
-          {/* Center Ring */}
+          {/* Center Glowing Ring */}
           <div className="flex flex-1 flex-col items-center justify-center">
-            <div className="relative flex h-[272px] w-[272px] items-center justify-center">
-              <svg className="h-[272px] w-[272px] -rotate-90" viewBox="0 0 260 260">
-                <circle cx="130" cy="130" r={radius} stroke="#2A303A" strokeWidth="6" fill="none" />
+            <div className="relative flex h-[284px] w-[284px] items-center justify-center">
+              <svg className="h-[284px] w-[284px] -rotate-90" viewBox="0 0 280 280">
+                <defs>
+                  <filter id="emeraldRingGlow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feDropShadow dx="0" dy="0" stdDeviation="4" floodColor="#10B981" floodOpacity="0.45" />
+                  </filter>
+                </defs>
+                <circle cx="140" cy="140" r={radius} stroke="#1E293B" strokeWidth="9" fill="none" />
                 <circle
-                  cx="130"
-                  cy="130"
+                  cx="140"
+                  cy="140"
                   r={radius}
-                  stroke="#34D399"
-                  strokeWidth="6"
+                  stroke="#10B981"
+                  strokeWidth="9"
                   strokeLinecap="round"
                   fill="none"
+                  filter="url(#emeraldRingGlow)"
                   strokeDasharray={circumference}
                   strokeDashoffset={dashOffset}
                 />
               </svg>
-              <div className="absolute flex flex-col items-center">
-                <span className="tabular-nums text-[64px] font-bold leading-none tracking-tight text-textPrimary">
-                  {formatDuration(remaining)}
+              <div className="absolute flex flex-col items-center px-6 text-center">
+                <span className="tabular-nums text-[58px] font-extrabold leading-none tracking-tight text-textPrimary">
+                  {displayTime}
                 </span>
-                <span className="mt-2 text-sm text-textSecondary">
-                  {isComplete ? 'Complete' : timer.isPaused ? 'Paused' : 'Remaining'}
-                </span>
+                <p className="mt-3 max-w-[190px] text-[13px] leading-snug text-textSecondary">
+                  {isComplete
+                    ? 'Rest complete — ready for next set'
+                    : timer.nextSetLabel
+                    ? `${timer.nextSetLabel}${timer.exerciseName ? ` · ${timer.exerciseName}` : ''}`
+                    : timer.exerciseName || formatDuration(timer.totalSeconds)}
+                </p>
               </div>
             </div>
 
-            <div className="mt-8 text-center">
-              <p className="text-xl font-bold text-textPrimary">{timer.exerciseName || 'Recovery'}</p>
-              {timer.nextSetLabel && (
-                <p className="mt-1 text-sm font-medium text-accent">{timer.nextSetLabel}</p>
-              )}
-              {timer.previousLabel && (
-                <p className="mt-1 text-xs text-textSecondary">{timer.previousLabel}</p>
-              )}
+            {/* Preset Pills */}
+            <div className="mt-8 flex flex-wrap justify-center gap-2">
+              {PRESETS.map((sec) => {
+                const isSelected = timer.totalSeconds === sec;
+                return (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() =>
+                      timer.start({
+                        seconds: sec,
+                        exerciseName: timer.exerciseName,
+                        completedSetLabel: timer.completedSetLabel,
+                        nextSetLabel: timer.nextSetLabel,
+                        previousLabel: timer.previousLabel,
+                        expand: true,
+                      })
+                    }
+                    className={`min-h-[38px] rounded-full px-4 text-xs font-bold tabular-nums transition ${
+                      isSelected
+                        ? 'bg-accent text-bg'
+                        : 'border border-borderSubtle bg-surface text-textSecondary hover:text-textPrimary'
+                    }`}
+                  >
+                    {sec}s
+                  </button>
+                );
+              })}
             </div>
 
-            {/* Clean 3-Button Row */}
-            <div className="mt-8 grid w-full max-w-sm grid-cols-3 gap-2.5">
+            {/* -15s / Pause-Resume / +15s Controls */}
+            <div className="mt-9 flex w-full max-w-xs items-center justify-between gap-4">
               <button
                 type="button"
                 onClick={() => timer.adjust(-15)}
-                className="flex min-h-[50px] items-center justify-center rounded-2xl border border-borderSubtle bg-surface text-sm font-semibold text-textPrimary hover:bg-elevated"
+                className="flex min-h-[48px] flex-1 items-center justify-center rounded-full border border-borderSubtle bg-surface text-sm font-bold tabular-nums text-textPrimary transition hover:bg-elevated"
               >
                 −15s
               </button>
               <button
                 type="button"
                 onClick={() => (timer.isPaused ? timer.resume() : timer.pause())}
-                className="flex min-h-[50px] items-center justify-center gap-1.5 rounded-2xl border border-borderSubtle bg-surface text-sm font-semibold text-textPrimary hover:bg-elevated"
+                aria-label={timer.isPaused ? 'Resume timer' : 'Pause timer'}
+                className="flex h-[74px] w-[74px] shrink-0 items-center justify-center rounded-full bg-accent text-bg shadow-lg transition hover:brightness-105"
               >
-                {timer.isPaused ? <Play className="h-4 w-4" /> : <Pause className="h-4 w-4" />}
-                {timer.isPaused ? 'Resume' : 'Pause'}
+                {timer.isPaused ? (
+                  <Play className="h-8 w-8 fill-current pl-0.5" />
+                ) : (
+                  <Pause className="h-8 w-8 fill-current" />
+                )}
               </button>
               <button
                 type="button"
                 onClick={() => timer.adjust(15)}
-                className="flex min-h-[50px] items-center justify-center rounded-2xl border border-borderSubtle bg-surface text-sm font-semibold text-textPrimary hover:bg-elevated"
+                className="flex min-h-[48px] flex-1 items-center justify-center rounded-full border border-borderSubtle bg-surface text-sm font-bold tabular-nums text-textPrimary transition hover:bg-elevated"
               >
                 +15s
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => timer.reset()}
-              className="mt-5 inline-flex min-h-[36px] items-center gap-1.5 text-sm text-textSecondary hover:text-textPrimary"
-            >
-              <RotateCcw className="h-4 w-4" /> Reset
-            </button>
           </div>
 
-          {/* Primary Skip Rest Button */}
+          {/* Bottom Reset Link */}
           <button
             type="button"
-            onClick={() => timer.skip()}
-            className="flex min-h-[54px] w-full items-center justify-center rounded-2xl bg-accent text-[15px] font-bold text-bg transition hover:brightness-105"
+            onClick={() => timer.reset()}
+            className="mx-auto min-h-[44px] px-6 text-sm font-semibold text-textSecondary transition hover:text-textPrimary"
           >
-            {isComplete ? 'Continue Workout' : 'Skip Rest'}
+            Reset Timer
           </button>
         </motion.div>
       )}

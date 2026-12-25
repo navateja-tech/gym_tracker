@@ -9,8 +9,12 @@ export default {
         surface: 'var(--color-surface)',
         elevated: 'var(--color-elevated)',
         accent: {
-          DEFAULT: '#34D399',
-          dim: 'rgba(52, 211, 153, 0.14)',
+          DEFAULT: '#10B981',
+          dim: 'rgba(16, 185, 129, 0.14)',
+        },
+        electric: {
+          DEFAULT: '#3B82F6',
+          dim: 'rgba(59, 130, 246, 0.14)',
         },
         textPrimary: 'var(--color-text-primary)',
         textSecondary: 'var(--color-text-secondary)',
@@ -21,7 +25,7 @@ export default {
         sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Text', 'Segoe UI', 'sans-serif'],
       },
       borderRadius: {
-        card: '14px',
+        card: '16px',
       },
     },
   },

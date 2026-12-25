@@ -4,12 +4,12 @@
 
 :root,
 .dark {
-  --color-bg: #0F1115;
-  --color-surface: #181C22;
-  --color-elevated: #20252D;
+  --color-bg: #0A0A0C;
+  --color-surface: #141417;
+  --color-elevated: #1C1C21;
   --color-text-primary: #F8FAFC;
   --color-text-secondary: #94A3B8;
-  --color-border: #2A303A;
+  --color-border: #27272A;
 }
 
 .light {
