@@ -327,9 +327,9 @@ export function ExerciseLoggingPage() {
 
       {/* Clean SET Logging Table */}
       <div className="mt-4 overflow-hidden rounded-card border border-borderSubtle bg-surface">
-        <div className="grid grid-cols-[40px_1fr_76px_72px_50px] items-center gap-2 border-b border-borderSubtle px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-textSecondary">
+        <div className="grid grid-cols-[24px_44px_1fr_1fr_44px] items-center gap-1.5 border-b border-borderSubtle px-2.5 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-textSecondary">
           <span className="text-center">Set</span>
-          <span className="text-center">Previous</span>
+          <span className="text-center">Prev</span>
           <span className="text-center">
             {showsWeight ? unit.toUpperCase() : showsDuration ? 'SEC' : 'M'}
           </span>
@@ -342,10 +342,11 @@ export function ExerciseLoggingPage() {
             const prevSet = prevWorkingSets[idx];
             const isNext = st.id === firstPendingId;
             const displayW = st.weight_kg !== null ? fromKg(st.weight_kg, unit) : '';
+            const stepKg = exercise.weight_increment_kg || 2.5;
             return (
               <div
                 key={st.id}
-                className={`grid grid-cols-[40px_1fr_76px_72px_50px] items-center gap-2 px-3 py-2.5 transition ${
+                className={`grid grid-cols-[24px_44px_1fr_1fr_44px] items-center gap-1.5 px-2.5 py-2.5 transition ${
                   st.is_completed ? 'bg-accent/10' : ''
                 }`}
               >
@@ -361,29 +362,59 @@ export function ExerciseLoggingPage() {
                   {st.set_type === 'warmup' ? 'W' : st.set_type === 'drop' ? 'D' : st.set_type === 'failure' ? 'F' : st.set_number}
                 </span>
 
-                <span className="truncate text-center text-xs tabular-nums text-textSecondary">
+                <span className="truncate text-center text-[11px] tabular-nums text-textSecondary">
                   {prevSet
-                    ? `${prevSet.weight_kg !== null ? `${displayWeight(prevSet.weight_kg, unit)} × ` : ''}${prevSet.reps ?? `${prevSet.duration_seconds ?? 0}s`}`
+                    ? `${prevSet.weight_kg !== null ? `${displayWeight(prevSet.weight_kg, unit)}×` : ''}${prevSet.reps ?? `${prevSet.duration_seconds ?? 0}s`}`
                     : '—'}
                 </span>
 
                 {showsWeight ? (
-                  <input
-                    type="number"
-                    step="0.5"
-                    inputMode="decimal"
-                    value={displayW ?? ''}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      updateSet(st.id, {
-                        weight_kg: raw === '' ? null : toKg(Number(raw), unit),
-                      });
-                    }}
-                    placeholder="0"
-                    className={`h-11 w-full rounded-xl border bg-elevated text-center tabular-nums text-base font-bold text-textPrimary outline-none ${
+                  <div
+                    className={`flex h-11 items-center overflow-hidden rounded-xl border bg-elevated ${
                       isNext ? 'border-accent' : 'border-borderSubtle'
-                    } focus:border-accent`}
-                  />
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = st.weight_kg ?? 0;
+                        updateSet(st.id, {
+                          weight_kg: Math.max(0, Math.round((cur - stepKg) * 100) / 100),
+                        });
+                      }}
+                      aria-label="Decrease weight"
+                      className="flex h-full w-7 shrink-0 items-center justify-center text-sm font-bold text-textSecondary active:bg-surface active:text-textPrimary"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      step="0.5"
+                      inputMode="decimal"
+                      value={displayW ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        updateSet(st.id, {
+                          weight_kg: raw === '' ? null : toKg(Number(raw), unit),
+                        });
+                      }}
+                      placeholder="0"
+                      className="h-full w-full min-w-0 bg-transparent text-center tabular-nums text-[15px] font-bold text-textPrimary outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = st.weight_kg ?? 0;
+                        updateSet(st.id, {
+                          weight_kg: Math.round((cur + stepKg) * 100) / 100,
+                        });
+                      }}
+                      aria-label="Increase weight"
+                      className="flex h-full w-7 shrink-0 items-center justify-center text-sm font-bold text-textSecondary active:bg-surface active:text-textPrimary"
+                    >
+                      +
+                    </button>
+                  </div>
                 ) : showsDuration ? (
                   <input
                     type="number"
@@ -417,21 +448,47 @@ export function ExerciseLoggingPage() {
                 )}
 
                 {showsReps ? (
-                  <input
-                    type="number"
-                    inputMode="numeric"
-                    value={st.reps ?? ''}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      updateSet(st.id, {
-                        reps: raw === '' ? null : Math.max(0, Math.round(Number(raw))),
-                      });
-                    }}
-                    placeholder="0"
-                    className={`h-11 w-full rounded-xl border bg-elevated text-center tabular-nums text-base font-bold text-textPrimary outline-none ${
+                  <div
+                    className={`flex h-11 items-center overflow-hidden rounded-xl border bg-elevated ${
                       isNext ? 'border-accent' : 'border-borderSubtle'
-                    } focus:border-accent`}
-                  />
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = st.reps ?? 0;
+                        updateSet(st.id, { reps: Math.max(0, cur - 1) });
+                      }}
+                      aria-label="Decrease reps"
+                      className="flex h-full w-7 shrink-0 items-center justify-center text-sm font-bold text-textSecondary active:bg-surface active:text-textPrimary"
+                    >
+                      −
+                    </button>
+                    <input
+                      type="number"
+                      inputMode="numeric"
+                      value={st.reps ?? ''}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        updateSet(st.id, {
+                          reps: raw === '' ? null : Math.max(0, Math.round(Number(raw))),
+                        });
+                      }}
+                      placeholder="0"
+                      className="h-full w-full min-w-0 bg-transparent text-center tabular-nums text-[15px] font-bold text-textPrimary outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const cur = st.reps ?? 0;
+                        updateSet(st.id, { reps: cur + 1 });
+                      }}
+                      aria-label="Increase reps"
+                      className="flex h-full w-7 shrink-0 items-center justify-center text-sm font-bold text-textSecondary active:bg-surface active:text-textPrimary"
+                    >
+                      +
+                    </button>
+                  </div>
                 ) : showsDistance ? (
                   <input
                     type="number"
